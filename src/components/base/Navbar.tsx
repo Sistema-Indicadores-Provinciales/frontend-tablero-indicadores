@@ -8,6 +8,7 @@ import { navbarBackground } from 'config/constants';
 import UserMenu from './UserMenu';
 import { useContext } from 'react';
 import NavbarContext from 'contexts/NavbarContext';
+import DashboardSectionMenu from './DashboardSectionMenu';
 
 interface propTypes {
   open: boolean
@@ -23,7 +24,8 @@ const NavBar = ({ open, handleOpen }: propTypes) => {
         <IconButton aria-label="Abrir menú" color="inherit" onClick={handleOpen} edge="start" sx={{ mr: 2, ...(open && { display: 'none' }) }}>
           <MenuIcon />
         </IconButton>
-        <Typography variant="h6" textTransform='uppercase' fontWeight='bold' noWrap component="div" sx={{ flexGrow: 1 }} >{navbarContext.navTitle ?? 'TABLERO INDICADORES'}</Typography>
+        <Typography variant="h6" textTransform='uppercase' fontWeight='bold' noWrap component="div" sx={{ flexGrow: 1, minWidth: 0 }} >{navbarContext.navTitle ?? 'TABLERO INDICADORES'}</Typography>
+        <DashboardSectionMenu />
         <ThemeToggle />
         <UserMenu />
       </Toolbar>
