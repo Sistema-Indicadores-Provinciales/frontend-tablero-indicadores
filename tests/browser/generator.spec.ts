@@ -103,6 +103,34 @@ test('allows additional metrics on compatible charts', async ({ page }) => {
   await expect(addMetric).toBeDisabled(); // Both available columns are already selected.
 });
 
+test('the editor can display a second metric as labels without giving it bars', async ({ page }) => {
+  await page.route('**/v2/sources/test-source/chart', route => route.fulfill({ json: {
+    labels: ['Enero'], datasets: [
+      { label: 'Valor', metric: 'Valor', data: [.25] },
+      { label: 'Mes', metric: 'Mes', data: [1223725] },
+    ], filtered_rows: 1, warnings: [],
+  } }));
+  await page.getByRole('combobox', { name: 'Valor / eje Y', exact: true }).selectOption('Valor');
+  await page.getByRole('combobox', { name: 'Operación', exact: true }).selectOption('sum');
+  await page.getByRole('button', { name: 'Agregar otra métrica', exact: true }).click();
+  const generate = page.getByRole('button', { name: 'Generar gráfico', exact: true });
+  const bars = page.locator('.barlayer .trace.bars');
+  await generate.click();
+  await expect(bars).toHaveCount(2);
+
+  await page.getByRole('combobox', { name: 'Etiquetas de barras', exact: true }).selectOption('second_metric');
+  await generate.click();
+  await expect(bars).toHaveCount(1);
+  await expect(page.locator('.barlayer .bartext')).toHaveText('1.223.725');
+
+  const saved = page.waitForRequest(request => request.url().endsWith('/v2/workspaces') && request.method() === 'POST');
+  await page.getByRole('button', { name: 'Guardar tablero', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar y aplicar accesos' }).click();
+  expect((await saved).postDataJSON().widgets[0].config).toMatchObject({
+    y_col: 'Valor', y_cols: ['Mes'], bar_label_mode: 'second_metric',
+  });
+});
+
 test('a saved percentage label uses the calculated metric without drawing it as a bar', async ({ page }) => {
   await page.addInitScript(() => {
     const text = new Set<string>();

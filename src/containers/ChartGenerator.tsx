@@ -14,6 +14,7 @@ import GeneratorChart from 'components/analytics/GeneratorChart';
 import ChartNumberSettings from 'components/analytics/ChartNumberSettings';
 import { suggestFilterColumns } from 'utils/sectionFilters';
 import { columnLabel, defaultSort, metricColumns } from 'utils/generatorConfig';
+import { chartForCopy } from 'utils/generatorCompatibility';
 import './chart-generator.css';
 
 const initialRead: ReadConfig = { sheet: '', header_row: 1, decimal: ',', types: {} };
@@ -133,7 +134,9 @@ export default function ChartGenerator() {
   const widgetReadKey = (widget: Widget) => readKey(widget.source_id || sourceId, widgetRead(widget));
   const changingWidget = widgets.find(widget => widget.id === changingSheetFor);
   const widgetConfig = (widget: Widget) => {
-    const config = widget.config.sheet ? widget.config : { ...widget.config, ...widgetRead(widget) };
+    const reading = widget.config.sheet ? widget.config : { ...widget.config, ...widgetRead(widget) };
+    // The compatibility conversion applies only when creating a workspace from a draft.
+    const config = workspaceId ? reading : chartForCopy(reading);
     const columns = widgetPreviews[widgetReadKey(widget)]?.columns;
     const restrictions = Object.entries(filters).flatMap(([column, values]) =>
       values.length && columns?.includes(column) ? [{ column, operator: 'in' as const, value: '', values }] : []);
@@ -291,12 +294,19 @@ export default function ChartGenerator() {
     invalidate(); setPublication(null); setSourceId(id);
     setPreview(null);
     if (!(workspaceId && sourceMissing)) { setRead(initialRead); setFilters({}); setColumnAliases({}); setFilterSorts({}); }
-    if (!workspaceId) { setWidgets([newWidget()]); setFilterColumns(null); }
+    if (!workspaceId) { setWidgets([newWidget()]); setFilterColumns(null); setDefaultFilters({}); }
     setError('');
   };
   const changeRead = (patch: Partial<ReadConfig>) => {
     setPreview(null);
     setRead(previous => ({ ...previous, ...patch }));
+  };
+  const changeFilterColumns = (columns: string[]) => {
+    setFilterColumns(columns);
+    if (!Object.keys(defaultFilters).some(column => !columns.includes(column))) return;
+    // Removing a filter also clears the selection that would otherwise be hidden.
+    invalidate();
+    setDefaultFilters(previous => Object.fromEntries(Object.entries(previous).filter(([column]) => columns.includes(column))));
   };
   const patchWidget = (id: string, patch: Partial<Widget>) => {
     requests.current[id]?.abort();
@@ -367,6 +377,11 @@ export default function ChartGenerator() {
     setRunning(prev => ({ ...prev, [widget.id]: true })); setChartErrors(prev => ({ ...prev, [widget.id]: '' }));
     try {
       const config = { ...widgetConfig(widget) };
+      const columns = widgetPreviews[widgetReadKey(widget)]?.columns || [];
+      // Preview the section's starting values without persisting them as chart restrictions.
+      const initialRules = Object.entries(defaultFilters).flatMap(([column, values]) =>
+        values.length && columns.includes(column) ? [{ column, operator: 'in' as const, value: '', values }] : []);
+      if (initialRules.length) config.filter_rules = [...(config.filter_rules || []), ...initialRules];
       delete config.number_formats;
       const { data } = await analytics.post<ChartData>(`/v2/sources/${encodeURIComponent(widget.source_id || sourceId)}/chart`, config, { headers, signal: controller.signal });
       if (!controller.signal.aborted) setResults(prev => ({ ...prev, [widget.id]: data }));
@@ -483,6 +498,16 @@ export default function ChartGenerator() {
       </div>
       {reading && <p role="status">Leyendo datos…</p>}
       {preview && <>
+        {/* The reader normalizes dates to ISO, so year and month have fixed offsets. */}
+        {preview.columns.filter(column => preview.column_meta[column]?.type === 'date').filter(() =>
+          !['AÑO', 'MES', 'MES/AÑO'].some(column => preview.columns.includes(column))).map(column => (
+          <button key={column} type="button" onClick={() => changeRead({ computed_columns: {
+            ...read.computed_columns,
+            AÑO: [{ column, start: 1, length: 4 }],
+            MES: [{ column, start: 6, length: 2 }],
+            'MES/AÑO': [{ column, start: 6, length: 2 }, { literal: '/' }, { column, start: 1, length: 4 }],
+          } })}>Preparar año y mes desde {columnLabel(column, columnAliases)}</button>
+        ))}
         <p>{preview.row_count.toLocaleString('es-AR')} filas · {preview.columns.length} columnas. Vista previa: primeras 20 filas.</p>
         {preview.warnings.map((w, i) => <p className="generator-hint" key={i}>{w}</p>)}
         <details><summary>Ver primeras filas originales (para ubicar los encabezados)</summary><div className="generator-table"><table><tbody>{preview.raw_preview.map((r, i) => <tr key={i}><th>{i + 1}</th>{r.map((v, j) => <td key={j}>{String(v ?? '')}</td>)}</tr>)}</tbody></table></div></details>
@@ -502,11 +527,25 @@ export default function ChartGenerator() {
         <Autocomplete className="filter-field-picker" multiple disableCloseOnSelect size="small" options={allColumns} value={visibleFilterColumns}
           getOptionLabel={column => columnLabel(column, columnAliases)}
           getOptionDisabled={column => visibleFilterColumns.length >= 20 && !visibleFilterColumns.includes(column)}
-          onChange={(_, columns) => setFilterColumns(columns)}
+          onChange={(_, columns) => changeFilterColumns(columns)}
           renderOption={(props, column, { selected }) => { const { key, ...other } = props; return <li key={key} {...other}><Checkbox size="small" checked={selected} sx={{ mr: 1 }} />{columnLabel(column, columnAliases)}</li>; }}
           renderInput={params => <TextField {...params} label="Campos para filtrar la sección" placeholder="Elegir campos" helperText="Hasta 20 campos. Si no elegís ninguno, la sección se mostrará sin filtros." />} />
-        <Button size="small" onClick={() => setFilterColumns(suggestedColumns)}>Sugerir filtros</Button>
-        <Button size="small" onClick={() => setFilterColumns([])}>Quitar todos</Button>
+        <Button size="small" onClick={() => changeFilterColumns(suggestedColumns)}>Sugerir filtros</Button>
+        <Button size="small" onClick={() => changeFilterColumns([])}>Quitar todos</Button>
+        {!!visibleFilterColumns.length && <details className="generator-restrictions">
+          <summary>Valores iniciales de los filtros</summary>
+          <div className="generator-filter-sorts">{visibleFilterColumns.map(column => <Autocomplete key={column} multiple freeSolo size="small"
+            options={[...new Set([preview, ...Object.values(widgetPreviews)].flatMap(item => (item?.column_meta[column]?.unique_values || []).map(String)))]}
+            value={defaultFilters[column] || []} onChange={(_, values) => {
+              invalidate();
+              setDefaultFilters(previous => {
+                const next = { ...previous };
+                if (values.length) next[column] = values;
+                else delete next[column];
+                return next;
+              });
+            }} renderInput={params => <TextField {...params} label={`Valores iniciales de ${columnLabel(column, columnAliases)}`} />} />)}</div>
+        </details>}
         {!!visibleFilterColumns.length && <details className="generator-restrictions" open><summary>Orden de los valores de los filtros</summary>
           <p className="generator-hint">Cada filtro puede ordenarse usando cualquier campo de los datos y la operación elegida.</p>
           <div className="generator-filter-sorts">{visibleFilterColumns.map(column => <SortControls key={column}
@@ -545,6 +584,8 @@ export default function ChartGenerator() {
         const sheet = widgetRead(w).sheet;
         const sheets = sheetsBySource[widgetSource] || [];
         const canChangeSheet = sheets.some(name => name !== sheet) || (!!previewErrors[key] && sheets.includes(sheet));
+        const isBarChart = ['bar', 'horizontal', 'stacked'].includes(w.config.chart_type);
+        const canLabelSecondMetric = supportsAdditionalMetrics(w.config) && !!w.config.y_cols?.length;
         const canGroupOther = ['sum', 'count'].includes(w.config.aggregation) ||
           (w.config.aggregation === 'distinct' && !w.config.group_col && !w.config.y_cols?.length);
         return <section key={w.id} className="generator-panel generator-widget" style={{ gridColumn: `span ${w.width}` }}>
@@ -617,6 +658,18 @@ export default function ChartGenerator() {
             </select></label>}
             {w.config.chart_type === 'table' && <label>Contenido de la tabla<select value={w.config.table_mode || 'rows'} onChange={e => patchWidget(w.id, { config: { ...w.config, table_mode: e.target.value as 'rows' | 'summary' } })}><option value="rows">Filas originales</option><option value="summary">Resumen por categoría</option></select></label>}
             <label>Operación<select disabled={['scatter', 'box', 'histogram'].includes(w.config.chart_type) || (w.config.chart_type === 'table' && w.config.table_mode !== 'summary')} value={w.config.aggregation} onChange={e => patchWidget(w.id, { config: { ...w.config, aggregation: e.target.value } })}>{Object.entries(operations).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+            {/* The existing renderer can use the second metric as text without adding it to the axis. */}
+            {isBarChart && (canLabelSecondMetric || w.config.bar_label_mode) && <label>Etiquetas de barras
+              <select value={w.config.bar_label_mode || ''} onChange={event => {
+                const mode = event.target.value as NonNullable<Widget['config']['bar_label_mode']> | '';
+                patchWidget(w.id, { config: { ...w.config, bar_label_mode: mode || undefined } });
+              }}>
+                <option value="">Sin etiquetas</option>
+                <option value="value">Valor de cada barra</option>
+                <option value="second_metric" disabled={!canLabelSecondMetric}>Segunda métrica solo como etiqueta</option>
+                {(w.config.chart_type === 'stacked' || w.config.bar_label_mode === 'percent_of_stack') && <option value="percent_of_stack">Porcentaje de la pila</option>}
+              </select>
+            </label>}
             <label>Separar series<select value={w.config.group_col} onChange={e => patchWidget(w.id, { config: { ...w.config, group_col: e.target.value } })}><option value="">Sin separar</option>{preview.columns.map(c => <option key={c} value={c}>{columnLabel(c, columnAliases)}</option>)}</select></label>
             <label>Agrupar fechas<select value={w.config.date_bucket} onChange={e => patchWidget(w.id, { config: { ...w.config, date_bucket: e.target.value } })}><option value="none">Sin agrupar</option><option value="month">Por mes</option><option value="year">Por año</option></select></label>
           </>}
