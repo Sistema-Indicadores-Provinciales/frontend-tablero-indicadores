@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { isAxiosError } from 'axios';
 import { analytics, errorMessage } from 'config/Analytics';
-import GoogleConnectionPanel from 'components/analytics/GoogleConnectionPanel';
+import { useGoogleConnection } from 'contexts/GoogleConnectionContext';
 import NavbarContext from 'contexts/NavbarContext';
 import { FilterOptions, SectionFilters, SectionRenderResponse, SectionWidgetRender, WorkspaceView } from 'types/Generator';
 import SectionContent from 'components/analytics/SectionContent';
@@ -41,8 +41,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
   const [viewLoading, setViewLoading] = useState(true);
   const [rendering, setRendering] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [googleToken, setGoogleToken] = useState('');
-  const [connectionVersion, setConnectionVersion] = useState(0);
+  const { token: googleToken, version: connectionVersion, setOpen: openGoogleAccount } = useGoogleConnection();
   const snapshotId = useRef('');
   const request = useRef<AbortController | null>(null);
   const requestVersion = useRef(0);
@@ -121,6 +120,13 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
   }, [workspaceId]);
 
   useEffect(() => {
+    snapshotId.current = '';
+    request.current?.abort();
+    requestVersion.current++;
+    setResults({}); setFilterOptions({}); setSnapshotExpired(false);
+  }, [connectionVersion]);
+
+  useEffect(() => {
     if (workspace) void renderSection(activeFilters);
   }, [workspace?._id, filterSignature, googleToken, connectionVersion, renderSection]);
 
@@ -129,11 +135,6 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
   const widgets = workspace?._id === workspaceId ? workspace.widgets : [];
   const retry = () => { void renderSection(activeFilters); };
   const refreshData = () => { void renderSection(activeFilters, true); };
-  const handleConnectionChange = () => {
-    snapshotId.current = '';
-    setResults({}); setFilterOptions({}); setSnapshotExpired(false);
-    setConnectionVersion(version => version + 1);
-  };
   const busy = viewLoading || rendering;
   const statusText = viewLoading ? 'Cargando sección…' : rendering
     ? (refreshing ? 'Actualizando datos…' : 'Aplicando filtros…')
@@ -148,9 +149,8 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       </div>
     </header>
     {error && <p role="alert" className="generator-error">{error} <button type="button" onClick={snapshotExpired ? refreshData : retry} disabled={busy}>{snapshotExpired ? 'Actualizar datos' : 'Reintentar'}</button></p>}
-    {(workspace?.requires_google || workspace?.source_kind === 'google') && (workspace.source_access_mode === 'public' && !workspace.requires_google
-      ? <p className="generator-hint">Google Sheets · Los datos se leen al entrar o al usar Actualizar datos.</p>
-      : <GoogleConnectionPanel token={googleToken} onToken={setGoogleToken} onConnectionChange={handleConnectionChange} busy={busy} />)}
+    {(workspace?.requires_google || workspace?.source_kind === 'google') && (error || Object.values(results).some(result => result.error)) &&
+      <p className="generator-hint">Si la hoja necesita autorización, administrá tu <button type="button" onClick={() => openGoogleAccount(true)}>Cuenta de Google</button> desde el menú del usuario.</p>}
     {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
     <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />
   </main>;

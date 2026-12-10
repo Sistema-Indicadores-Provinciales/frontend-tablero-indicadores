@@ -461,7 +461,7 @@ test('migrated indicators preserve formulas, published text and percentage forma
   widgets.forEach((widget, index) => expect(body.widgets[index]).toMatchObject(widget));
 });
 
-test('pie charts keep category labels outside and values inside each slice', async ({ page }) => {
+test('pie charts list categories beside the chart and keep values inside each slice', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Tipo de gráfico', exact: true }).selectOption('pie');
   const labelMode = page.getByRole('combobox', { name: 'Valor dentro de cada porción', exact: true });
   await expect(labelMode).toHaveValue('percent');
@@ -470,7 +470,7 @@ test('pie charts keep category labels outside and values inside each slice', asy
   await page.getByRole('button', { name: 'Generar gráfico', exact: true }).click();
   expect((await request).postDataJSON()).toMatchObject({ chart_type: 'pie', pie_label_mode: 'percent' });
   await expect(page.locator('.pielayer')).toContainText('66,67 %');
-  await expect(page.locator('.pielayer')).toContainText('2');
+  await expect(page.getByRole('list', { name: 'Leyenda del gráfico' }).getByRole('listitem')).toHaveText(['1', '2', '3']);
 
   await page.locator('.pielayer .trace').last().locator('.slice path').nth(1).hover();
   await expect(page.locator('.hoverlayer')).toContainText('2: 10 (66,67 %)');

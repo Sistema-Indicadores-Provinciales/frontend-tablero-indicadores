@@ -3,6 +3,7 @@ import AppRouter from 'router/AppRouter'
 import { useContext, useEffect } from 'react'
 import { setOnSessionExpired } from 'config/Axios'
 import SessionExpiredModal from './components/common/SessionExpiredModal';
+import { GoogleConnectionProvider } from 'contexts/GoogleConnectionContext';
 
 function AppContent() {
   const { sessionExpired, setSessionExpired, logoutUser } = useContext(AuthContext);
@@ -30,7 +31,7 @@ function AppContent() {
 function App() {
   return (
     <AuthContextProvider>
-      <AppContent />
+      <GoogleConnectionProvider><AppContent /></GoogleConnectionProvider>
     </AuthContextProvider>
   )
 }

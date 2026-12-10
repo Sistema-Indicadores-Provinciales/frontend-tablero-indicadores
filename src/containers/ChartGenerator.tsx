@@ -6,7 +6,8 @@ import { Alert, Autocomplete, Button, Checkbox, Dialog, DialogActions, DialogCon
 import { AuthContext } from 'contexts/AuthContext';
 import SaveDashboardDialog from 'components/analytics/SaveDashboardDialog';
 import { analytics, errorMessage } from 'config/Analytics';
-import GoogleConnectionPanel from 'components/analytics/GoogleConnectionPanel';
+import GoogleSheetSource from 'components/analytics/GoogleSheetSource';
+import { useGoogleConnection } from 'contexts/GoogleConnectionContext';
 import NavbarContext from 'contexts/NavbarContext';
 import { ChartData, ChartType, ColumnAliases, DestinationOption, FilterRule, FilterSorts, NumberPresentation, PieLabelMode, Preview, Publication, ReadConfig, SectionOptions, SortAggregation, SortConfig, Source, Widget, Workspace, chartNames } from 'types/Generator';
 import GeneratorChart from 'components/analytics/GeneratorChart';
@@ -108,8 +109,7 @@ export default function ChartGenerator() {
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [googleToken, setGoogleToken] = useState('');
-  const [googleConnectionVersion, setGoogleConnectionVersion] = useState(0);
+  const { token: googleToken, version: googleConnectionVersion } = useGoogleConnection();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState('');
   const [name, setName] = useState('Mi tablero');
@@ -174,6 +174,7 @@ export default function ChartGenerator() {
     Object.values(requests.current).forEach(r => r.abort()); requests.current = {};
     setResults({}); setRunning({}); setChartErrors({}); setNotice('');
   };
+  useEffect(() => { invalidate(); }, [googleConnectionVersion]);
   const removeMissingFile = (e: unknown) => {
     if (source && source.kind !== 'google' && isAxiosError(e) && e.response?.status === 404) {
       setSources(prev => prev.filter(s => s._id !== sourceId));
@@ -470,7 +471,7 @@ export default function ChartGenerator() {
         Subir archivo o arrastrarlo aquí · XLSX, XLSM, XLS, CSV, TSV · hasta 25 MB
         <input aria-label="Subir archivo" type="file" accept=".xlsx,.xlsm,.xls,.csv,.tsv" disabled={busy} onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
       </label>
-      <GoogleConnectionPanel token={googleToken} onToken={token => { invalidate(); setGoogleToken(token); }} onConnectionChange={() => { invalidate(); setGoogleConnectionVersion(v => v + 1); }} busy={busy} onUseSheet={linkGoogle} />
+      <GoogleSheetSource busy={busy} onUseSheet={linkGoogle} />
       {busy && <p role="status">Procesando…</p>}
     </section>
     {sourceReady && <section className="generator-panel"><h2>2. Revisar la lectura · {source?.name}</h2>
