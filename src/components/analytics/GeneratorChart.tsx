@@ -1,4 +1,5 @@
 import { ComponentProps, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import PieChartFrame from './PieChartFrame';
 import type EChartsReact from 'echarts-for-react';
 import { ChartConfig, ChartData, ColumnAliases, Scalar, Widget } from 'types/Generator';
 import { useChartTheme } from 'utils/charts/chartTheme';
@@ -187,12 +188,12 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
       formatter: sharedValueFormat ? (value: number) => chartNumberText(value, sharedValueFormat) ?? metricValue(value) : percentage ? metricValue : undefined } };
     if (kind === 'horizontal') [xAxis, yAxis] = [yAxis, xAxis];
     if (pie) {
-      const radius = kind === 'donut' ? ['40%', '65%'] : '65%';
-      const data = labels.map((name, i) => ({ id: String(name), name: String(name), value: pieValues[i] }));
+      const radius = kind === 'donut' ? ['43%', '78%'] : '78%';
+      const data = labels.map((name, i) => ({ id: String(name), name: String(name), value: pieValues[i], itemStyle: { color: chartTheme.colors[i % chartTheme.colors.length] } }));
       series = [
         { id: 'series:pie', type: 'pie', radius, universalTransition: true, data,
-          label: { show: true, position: 'outside', formatter: categoryFormat ? (params: { name: string }) => formatCategoryTick(params.name) : '{b}' }, labelLine: { show: true } },
-        { id: 'series:pie-values', type: 'pie', radius, silent: true, z: 3, animation: false, data,
+          label: { show: false }, labelLine: { show: false } },
+        { id: 'series:pie-values', type: 'pie', radius, silent: true, z: 3, animation: false, data: data.map(item => ({ ...item, itemStyle: { color: 'transparent' } })),
           tooltip: { show: false }, itemStyle: { color: 'transparent' }, labelLine: { show: false },
           label: { show: true, position: 'inside', fontWeight: 700, fontSize: 12,
             color: chartTheme.mode === 'dark' ? '#10243b' : '#ffffff', formatter: (params: any) => pieInnerText(params.dataIndex) } },
@@ -218,7 +219,7 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
       series = [{ id: 'series:heatmap', type: 'heatmap', universalTransition: true,
         data: datasets.flatMap((s, row) => s.data.flatMap((v, col) => v == null ? [] : [[col, row, v]])) }];
     }
-    return <Suspense fallback={<p>Cargando gráfico…</p>}><ResponsiveECharts style={{ height: 450 }} replaceMerge={['series', 'xAxis', 'yAxis', 'visualMap']} option={{
+    const chart = <Suspense fallback={<p>Cargando gráfico…</p>}><ResponsiveECharts style={{ height: pie ? 360 : 450 }} replaceMerge={['series', 'xAxis', 'yAxis', 'visualMap']} option={{
       color: chartTheme.colors,
       animationDurationUpdate: 320,
       animationEasingUpdate: 'cubicOut',
@@ -229,12 +230,13 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
         valueFormatter: percentage ? metricValue : undefined,
         formatter: pie ? (params: any) => `${params.marker}${formatCategoryTick(params.name)}: ${chartNumberText(params.value, valueFormat) ?? metricValue(params.value)} (${chartPercent(params.percent)})`
           : kind === 'heatmap' && (groupFormat || categoryFormat || metricFormats.some(Boolean)) ? formatHeatTooltip : undefined },
-      legend: { type: 'scroll', bottom: 0, textStyle: { color: chartTheme.textSecondary },
+      legend: { show: !pie, type: 'scroll', bottom: 0, textStyle: { color: chartTheme.textSecondary },
         formatter: pie && categoryFormat ? formatCategoryTick : groupFormat ? formatSeriesTick : undefined },
       grid: { left: 75, right: 35, top: 45, bottom: 85 },
       xAxis, yAxis, series,
       visualMap: kind === 'heatmap' ? { min: Math.min(...heatValues), max: Math.max(...heatValues), calculable: true, orient: 'horizontal', top: 0, textStyle: { color: chartTheme.textSecondary }, inRange: { color: chartTheme.mode === 'dark' ? ['#233b57', '#73b7ff'] : ['#eff6ff', '#1d4ed8'] } } : [],
     }} /></Suspense>;
+    return pie ? <PieChartFrame labels={labels.map(categoryText)} colors={chartTheme.colors}>{chart}</PieChartFrame> : chart;
   }
   let traces: any[] = datasets.map((s, index) => {
     const x = kind === 'scatter' ? s.x : labels;
@@ -263,8 +265,8 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
     // Plotly groups pie data by its label, including labels that round to the same number.
     const pieLabels = new Set(displayLabels).size === labels.length ? displayLabels : labels;
     traces = [
-      { type: 'pie', labels: pieLabels, values: pieValues, hole, marker: { colors: chartTheme.colors }, sort: false,
-        textinfo: 'label', textposition: 'outside', hovertext, hovertemplate: '<b>%{hovertext}</b><extra></extra>' },
+      { type: 'pie', labels: pieLabels, values: pieValues, hole, marker: { colors: pieValues.map((_, index) => chartTheme.colors[index % chartTheme.colors.length]) }, sort: false,
+        textinfo: 'none', showlegend: false, hovertext, hovertemplate: '<b>%{hovertext}</b><extra></extra>' },
       { type: 'pie', labels: pieLabels, values: pieValues, hole, marker: { colors: pieValues.map(() => 'rgba(0,0,0,0)'), line: { width: 0 } }, sort: false,
         text: pieValues.map((_, index) => pieInnerText(index)), textinfo: 'text', textposition: 'inside',
         textfont: { color: chartTheme.mode === 'dark' ? '#10243b' : '#ffffff', size: 12 }, hovertext,
@@ -293,8 +295,8 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
     ticksuffix: percentPoints ? '%' : undefined,
   };
   const groupTicks = { tickvals: datasets.map(s => s.label), ticktext: datasets.map(s => s.displayName) };
-  return <Suspense fallback={<p>Cargando gráfico…</p>}><Plot data={traces} layout={{
-    autosize: true, height: 450, margin: { l: 75, r: 35, b: 90, t: 35 },
+  const chart = <Suspense fallback={<p>Cargando gráfico…</p>}><Plot data={traces} layout={{
+    autosize: true, height: pie ? 360 : 450, margin: pie ? { l: 8, r: 8, b: 20, t: 20 } : { l: 75, r: 35, b: 90, t: 35 },
     uirevision: `${widget.id}|${kind}|${xLabel}|${yLabel}`,
     font: { family: chartTheme.fontFamily, color: chartTheme.text },
     colorway: chartTheme.colors,
@@ -303,6 +305,7 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
     hoverlabel: { bgcolor: chartTheme.tooltipBackground, bordercolor: chartTheme.border, font: { color: chartTheme.tooltipText } },
     xaxis: { title: { text: kind === 'horizontal' ? yLabel : xLabel, font: { color: chartTheme.textSecondary } }, tickfont: { color: chartTheme.textSecondary }, gridcolor: chartTheme.grid, linecolor: chartTheme.border, automargin: true, ...(kind === 'horizontal' ? valueOptions : categoryOptions) },
     yaxis: { title: { text: kind === 'horizontal' ? xLabel : yLabel, font: { color: chartTheme.textSecondary } }, tickfont: { color: chartTheme.textSecondary }, gridcolor: chartTheme.grid, linecolor: chartTheme.border, automargin: true, ...(kind === 'horizontal' ? categoryOptions : valueOptions), ...(kind === 'heatmap' && groupFormat ? groupTicks : {}) },
-    barmode: kind === 'stacked' ? 'stack' : 'group', legend: { orientation: 'h', y: -0.25, font: { color: chartTheme.textSecondary } },
-  }} config={{ responsive: true, displaylogo: false }} useResizeHandler style={{ width: '100%' }} /></Suspense>;
+    barmode: kind === 'stacked' ? 'stack' : 'group', showlegend: pie ? false : undefined, legend: { orientation: 'h', y: -0.25, font: { color: chartTheme.textSecondary } },
+  }} config={{ responsive: true, displaylogo: false }} useResizeHandler style={{ width: '100%', height: pie ? 360 : undefined }} /></Suspense>;
+  return pie ? <PieChartFrame labels={labels.map(categoryText)} colors={chartTheme.colors}>{chart}</PieChartFrame> : chart;
 }

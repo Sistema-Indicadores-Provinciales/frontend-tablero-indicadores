@@ -71,7 +71,8 @@ test('admin configures Google in the app then connects and imports the sheet wit
   const panel = page.getByRole('region', { name: 'Google Sheets', exact: true });
   await panel.getByRole('textbox', { name: 'Enlace de Google Sheets' }).fill('https://docs.google.com/spreadsheets/d/' + 'a'.repeat(30));
   await panel.getByRole('button', { name: 'Usar hoja', exact: true }).click();
-  await panel.getByRole('link', { name: 'Habilitarlo desde Administración → Conexiones' }).click();
+  await panel.getByRole('button', { name: 'Cuenta de Google' }).click();
+  await page.getByRole('dialog', { name: 'Cuenta de Google' }).getByRole('link', { name: 'Habilitarlo desde Administración → Conexiones' }).click();
   await expect(page.getByRole('heading', { name: 'Conexiones del sistema' })).toBeVisible();
   await expect(page.locator('header')).toContainText('Administración · Conexiones');
   await page.getByRole('textbox', { name: 'ID de cliente OAuth' }).fill('123-testing.apps.googleusercontent.com');
@@ -79,10 +80,15 @@ test('admin configures Google in the app then connects and imports the sheet wit
   await expect(page.getByRole('alert').filter({ hasText: 'Configuración guardada' })).toBeVisible();
   await page.screenshot({ path: 'test-results/google-administration.png', animations: 'disabled' });
   await page.getByRole('link', { name: 'Ir al generador' }).click();
-  await expect(panel.getByRole('button', { name: 'Conectar Google', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Menú de usuario' }).click();
+  await page.getByRole('menuitem', { name: 'Cuenta de Google' }).click();
+  const account = page.getByRole('dialog', { name: 'Cuenta de Google' });
+  await expect(account.getByRole('button', { name: 'Conectar Google', exact: true })).toBeEnabled();
+  await account.getByRole('button', { name: 'Conectar Google', exact: true }).click();
+  await expect(account.getByText('Cuenta conectada', { exact: true })).toBeVisible();
+  await account.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await panel.getByRole('textbox', { name: 'Enlace de Google Sheets' }).fill('https://docs.google.com/spreadsheets/d/' + 'a'.repeat(30));
-  await panel.getByRole('button', { name: 'Conectar Google', exact: true }).click();
-  await expect(panel.getByText('Cuenta conectada', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Usar hoja', exact: true }).click();
   await expect(page.getByText('1 filas · 1 columnas.', { exact: false })).toBeVisible();
   expect(state.googleRequests).toEqual([undefined, 'google-test-only']);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('google-test-only');
@@ -97,7 +103,8 @@ test('guests see who must configure Google and cannot edit the shared settings',
   const panel = page.getByRole('region', { name: 'Google Sheets', exact: true });
   await panel.getByRole('textbox', { name: 'Enlace de Google Sheets' }).fill('https://docs.google.com/spreadsheets/d/' + 'a'.repeat(30));
   await panel.getByRole('button', { name: 'Usar hoja', exact: true }).click();
-  await expect(panel.getByRole('alert').filter({ hasText: 'Un administrador debe habilitarlo' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Cuenta de Google' }).click();
+  await expect(page.getByRole('dialog', { name: 'Cuenta de Google' }).getByRole('alert').filter({ hasText: 'Un administrador debe habilitarlo' })).toBeVisible();
   await expect(panel.getByRole('link', { name: 'Habilitarlo desde Administración → Conexiones' })).toHaveCount(0);
   await page.goto('/administracion/conexiones');
   await expect(page).toHaveURL(/\/main$/);
