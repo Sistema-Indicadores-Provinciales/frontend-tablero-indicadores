@@ -11,7 +11,7 @@
 .illustrated-section .generator-grid { margin-top: 0; }
 .illustrated-section > .generator-grid { margin-top: 24px; }
 .illustrated-aside .generator-widget { grid-column: 1 / -1 !important; }
-.illustrated-section .generator-counter { min-height: 116px; }
+.illustrated-section .generator-counter { min-height: 0; }
 .generator-counter-illustrated .generator-counter-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .generator-counter-illustrated .generator-counter-heading h2 { min-width: 0; }
 .generator-counter-heading .section-illustration { flex: 0 0 36px; width: 36px; height: 36px; object-fit: contain; }
@@ -20,6 +20,22 @@ html.dark .generator-counter-heading .section-illustration-mono { filter: invert
 .illustrated-section[data-section-design="vacunacion-covid"] .illustrated-artwork { flex-wrap: nowrap; }
 .illustrated-section[data-section-design="vacunacion-covid"] .illustrated-artwork .section-illustration { width: min(28%, 150px); }
 .illustrated-group, .illustrated-summary { scroll-margin-top: 145px; }
+.health-counter-tree { width: 100%; max-width: 640px; margin: 18px auto 0; }
+.health-counter-tree-summary { max-width: 400px; }
+.health-counter-branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; align-items: start; }
+.health-counter-branch, .health-counter-child { min-width: 0; }
+.health-counter-children { display: grid; gap: 12px; margin: 0 0 0 12px; padding: 12px 0 0 18px; border-left: 1px solid var(--app-control-border); }
+.health-counter-child { position: relative; }
+.health-counter-child::before { content: ''; position: absolute; top: 50%; left: -19px; width: 18px; border-top: 1px solid var(--app-control-border); }
+.health-counter-child::after { content: ''; position: absolute; top: calc(50% - 3px); left: -22px; width: 6px; height: 6px; transform: rotate(45deg); background: var(--app-control-border); }
+@media (max-width: 450px) {
+  .health-counter-branches { gap: 8px; }
+  .health-counter-tree .generator-counter { padding-inline: 8px; }
+  .health-counter-tree .generator-counter h2 { font-size: 10px; }
+  .health-counter-children { margin-left: 4px; padding-left: 10px; }
+  .health-counter-child::before { left: -11px; width: 10px; }
+  .health-counter-child::after { left: -14px; }
+}
 @media (max-width: 1100px) {
   .illustrated-split { grid-template-columns: minmax(0, 1fr); }
   .illustrated-split .illustrated-summary-with-art { grid-template-columns: 140px minmax(0, 1fr); }
@@ -30,5 +46,5 @@ html.dark .generator-counter-heading .section-illustration-mono { filter: invert
   .illustrated-artwork { padding: 10px; }
   .illustrated-artwork .section-illustration { width: 100px; }
   .illustrated-section .generator-counters { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .illustrated-section .generator-counter { min-height: 100px; }
+  .illustrated-section .generator-counter { min-height: 0; }
 }
