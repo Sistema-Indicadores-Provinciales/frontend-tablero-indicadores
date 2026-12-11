@@ -1,5 +1,6 @@
 import { ColumnAliases, SectionWidgetRender, Widget } from 'types/Generator';
 import SavedChart from './SavedChart';
+import CounterCollection from './CounterCollection';
 import SectionIllustration from './SectionIllustration';
 import { healthDesignFor } from './healthSectionDesigns';
 import './section-content.css';
@@ -28,7 +29,7 @@ export default function SectionContent({ widgets, results, updating, onRetry, al
     const counters = entries.filter(widget => widget.config.chart_type === 'indicator');
     const charts = entries.filter(widget => widget.config.chart_type !== 'indicator');
     return <>
-      {counters.length > 0 && <section className="generator-counters" aria-label="Contadores de la sección">{counters.map(renderWidget)}</section>}
+      <CounterCollection widgets={counters} renderWidget={renderWidget} />
       {charts.length > 0 && <div className="generator-grid">{charts.map(renderWidget)}</div>}
     </>;
   };
