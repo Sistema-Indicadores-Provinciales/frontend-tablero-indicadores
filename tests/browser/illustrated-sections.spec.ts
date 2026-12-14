@@ -166,3 +166,25 @@ for (const fixture of [
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test('Prestaciones: total over two rows of coverage cards', async ({ page }) => {
+  const titles = ['Total de atenciones', 'Otras obras sociales', 'Sin cobertura', 'Sin especificar', 'IASEP'];
+  await setup(page, { key: 'pdet', name: 'Detalle de prestaciones médicas',
+    widgets: ['total', 'otras', 'sin', 'noespecificada', 'iasep'].map((id, index) => ({
+      id: 'pdet-' + id, title: titles[index], type: 'indicator',
+    })),
+  });
+  await page.goto('/salud/informe');
+  const group = page.getByRole('region', { name: 'Resumen de atenciones por cobertura' });
+  await expect(group.locator('strong')).toHaveText(['100', '500', '300', '200', '400']);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [total, a, b, c, d] = await group.locator('.generator-counter').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+    expect(total.width).toBeGreaterThan(a.width);
+    expect(a.top).toBeGreaterThan(total.bottom);
+    expect(a.top).toBe(b.top);
+    expect(c.top).toBeGreaterThan(a.bottom);
+    expect(c.top).toBe(d.top);
+    expect(d.right).toBeLessThanOrEqual(width);
+  }
+});

@@ -11,8 +11,8 @@ Alcance: presentación de los indicadores existentes; no se modifican fuentes, f
 - Vacunación dengue (página oculta, inspeccionada en el editor sin modificar el informe): población, dosis y cobertura conectadas, conservando las imágenes.
 - Camas generales, Mortalidad infantil, Mortalidad extendida, Indicadores detallados, Efectores, Suplementos, Personal, Prestaciones y Vacunas calendario: tarjetas compactas, encabezados centrados y números de peso normal.
 - Informes diarios COVID y Dengue y Vacunación COVID: se conservan los grupos y las ilustraciones del original; se compactan las tarjetas.
-- Detalle de prestaciones: estructura visible de un total y cuatro tarjetas; el original mantuvo los datos en carga. No se presenta esta inspección como auditoría numérica actual.
-- Causas de mortalidad: referencia visual de la captura aportada por el usuario y del recorrido anterior; contador independiente. Tasas generales no tiene contadores en el manifiesto.
+- Detalle de prestaciones médicas (14/12): Looker y producción coinciden en 2026. Total de 418.516 atenciones sobre dos filas con IASEP (30.579), Sin cobertura (254.405), Otras obras sociales (103.843) y Sin especificar (29.689). Se adaptó el orden visual sin cambiar las consultas.
+- Causas de mortalidad (14/12): contador independiente confirmado en Looker y producción con 3.970 defunciones en 2025, mortalidad general. Tasas generales no tiene contadores en el manifiesto.
 
 ## Comportamiento
 

@@ -10,6 +10,7 @@ const derivations = {
   ],
 };
 const summaryTrees = [
+  { total: 'pdet-total', children: ['pdet-iasep', 'pdet-sin', 'pdet-otras', 'pdet-noespecificada'], label: 'Resumen de atenciones por cobertura', grid: true },
   { total: 'costos-total', children: ['costos-iasep', 'costos-sin-os'], label: 'Resumen de montos por cobertura' },
   { total: 'ucpim-total', children: ['ucpim-iasep', 'ucpim-mdh'], label: 'Resumen de montos por cobertura' },
   { total: 'vencidos-total', children: ['vencidos-iasep', 'vencidos-mdh'], label: 'Resumen de montos por cobertura' },
@@ -44,9 +45,9 @@ export default function CounterCollection({ widgets, renderWidget }: {
   return <>
     {summary && <section className="health-counter-tree health-counter-tree-summary" aria-label={summary.label}>
       {renderWidget(byId.get(summary.total)!)}
-      <div className="health-counter-children">{summary.children.flatMap(id => {
+      <div className={summary.grid ? 'health-counter-branches' : 'health-counter-children'}>{summary.children.flatMap(id => {
         const widget = byId.get(id);
-        return widget ? [<div className="health-counter-child" key={id}>{renderWidget(widget)}</div>] : [];
+        return widget ? [<div className={summary.grid ? 'health-counter-branch' : 'health-counter-child'} key={id}>{renderWidget(widget)}</div>] : [];
       })}</div>
     </section>}
     {total && <section className="health-counter-tree" aria-label="Resumen de derivaciones por cobertura">
