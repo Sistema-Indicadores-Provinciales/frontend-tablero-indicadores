@@ -55,8 +55,13 @@ async function setup(page: Page, privateSheet = true) {
   });
   return state;
 }
+async function openGoogleAccount(page: Page) {
+  await page.getByRole('button', { name: 'Menú de usuario' }).click();
+  await page.getByRole('menuitem', { name: 'Cuenta de Google' }).click();
+  return page.getByRole('dialog', { name: 'Cuenta de Google', exact: true });
+}
 async function signOut(page: Page) {
-  await page.locator('button[aria-haspopup="true"]').click();
+  await page.getByRole('button', { name: 'Menú de usuario' }).click();
   await page.getByRole('menuitem', { name: 'Salir' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('user'))).toBeNull();
@@ -73,7 +78,10 @@ test('Google stays connected across reload, logout and login, without sharing an
   const state = await setup(page);
   await page.goto(path);
   await expect(page.getByRole('heading', { name: 'Gráficos', exact: true })).toBeVisible({ timeout: 60000 });
-  await page.getByRole('button', { name: 'Conectar Google', exact: true }).click();
+  const account = await openGoogleAccount(page);
+  await account.getByRole('button', { name: 'Conectar Google', exact: true }).click();
+  await expect(account.getByText('Cuenta conectada', { exact: true })).toBeVisible();
+  await account.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
   await page.reload();
   await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
@@ -89,10 +97,14 @@ test('Google stays connected across reload, logout and login, without sharing an
   expect(state.connectCount).toBe(1);
   const stored = await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }));
   expect(stored).not.toContain('one-time-google-code');
-  await page.getByRole('button', { name: 'Desconectar cuenta', exact: true }).click();
+  const connected = await openGoogleAccount(page);
+  await connected.getByRole('button', { name: 'Desconectar cuenta', exact: true }).click();
+  await expect(connected.getByRole('button', { name: 'Conectar Google', exact: true })).toBeVisible();
+  await connected.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await expect(page.locator('.generator-indicator strong')).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Conectar Google', exact: true })).toBeVisible();
+  const disconnected = await openGoogleAccount(page);
+  await expect(disconnected.getByRole('button', { name: 'Conectar Google', exact: true })).toBeVisible();
   expect(state.connected.size).toBe(0);
 });
 
@@ -140,7 +152,11 @@ test('revoked Google permission can be renewed without leaving the section', asy
   state.connected.add('reader'); state.expired = true;
   await page.goto(path);
   await expect(page.getByText('Google requiere una nueva autorización.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Cambiar / renovar cuenta' }).click();
+  const account = await openGoogleAccount(page);
+  await account.getByRole('button', { name: 'Cambiar / renovar cuenta' }).click();
+  await expect.poll(() => state.connectCount).toBe(1);
+  await account.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(page).toHaveURL(/\/ingresos\/graficos$/);
   await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
   await expect(page.getByText('Google requiere una nueva autorización.', { exact: false })).toHaveCount(0);
 });

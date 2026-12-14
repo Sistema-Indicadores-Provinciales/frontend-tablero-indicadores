@@ -91,7 +91,8 @@ test('missing saved source can be replaced without losing chart settings or filt
   await page.getByLabel('Subir archivo', { exact: true }).setInputFiles({ name: 'Recuperado.csv', mimeType: 'text/csv', buffer: Buffer.from('Mes,Valor\n1,10') });
   await expect(page.getByLabel('Nombre del tablero')).toHaveValue('Tablero conservado');
   await expect(page.getByRole('combobox', { name: 'Tipo de gráfico', exact: true })).toHaveValue('indicator');
-  await expect(page.getByLabel('Mes', { exact: true })).toHaveValue('1');
+  const restrictions = page.getByRole('group').filter({ hasText: 'Restricciones de este gráfico' });
+  await expect(restrictions.getByLabel('Mes', { exact: true })).toHaveValue('1');
   await page.getByRole('button', { name: 'Guardar tablero', exact: true }).click();
   await page.getByRole('button', { name: 'Guardar y aplicar accesos' }).click();
   await expect(page.getByText('Tablero guardado. Ya aparece', { exact: false })).toBeVisible();

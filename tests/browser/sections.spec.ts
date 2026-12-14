@@ -150,6 +150,11 @@ test('public Sheets import keeps the selected section and saved charts need no G
   expect(state.workspace.source_id).toBe('google-source');
   await page.reload();
   await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
-  await expect(page.getByText('Google Sheets · Los datos se leen al entrar o al usar Actualizar datos.', { exact: false })).toBeVisible();
+  const refreshed = page.waitForRequest('**/v2/workspaces/saved/render');
+  await page.getByRole('button', { name: 'Actualizar datos', exact: true }).click();
+  expect((await refreshed).headers()['x-google-access-token']).toBeUndefined();
+  await expect(page.getByRole('button', { name: 'Actualizar datos', exact: true })).toBeEnabled();
+  await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Conectar Google', exact: true })).toHaveCount(0);
 });
