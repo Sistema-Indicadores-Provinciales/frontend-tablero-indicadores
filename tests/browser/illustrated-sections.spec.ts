@@ -177,7 +177,7 @@ test('Prestaciones: total over two rows of coverage cards', async ({ page }) => 
   await page.goto('/salud/informe');
   const group = page.getByRole('region', { name: 'Resumen de atenciones por cobertura' });
   await expect(group.locator('strong')).toHaveText(['100', '500', '300', '200', '400']);
-  for (const width of [1280, 320]) {
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const [total, a, b, c, d] = await group.locator('.generator-counter').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
     expect(total.width).toBeGreaterThan(a.width);
@@ -186,5 +186,8 @@ test('Prestaciones: total over two rows of coverage cards', async ({ page }) => 
     expect(c.top).toBeGreaterThan(a.bottom);
     expect(c.top).toBe(d.top);
     expect(d.right).toBeLessThanOrEqual(width);
+    const clear = await group.locator('.generator-counter').evaluateAll(cards => cards.every(card =>
+      card.querySelector('summary')!.getBoundingClientRect().bottom <= card.querySelector('strong')!.getBoundingClientRect().top));
+    expect(clear).toBe(true);
   }
 });

@@ -22,6 +22,10 @@ html.dark .generator-counter-heading .section-illustration-mono { filter: invert
 .illustrated-group, .illustrated-summary { scroll-margin-top: 145px; }
 .health-counter-tree { width: 100%; max-width: 640px; margin: 18px auto 0; }
 .health-counter-tree-summary { max-width: 400px; }
+/* A filter would anchor the notes button to the number instead of the card. */
+.saved-dashboard .health-counter-tree .generator-counter .generator-chart-content { filter: none; }
+.saved-dashboard .health-counter-tree .generator-counter h2 { padding-inline: 14px; }
+.saved-dashboard .health-counter-tree .generator-counter .generator-data-notes summary { top: 0; right: 0; }
 .health-counter-branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; align-items: start; }
 .health-counter-branch, .health-counter-child { min-width: 0; }
 .health-counter-children { display: grid; gap: 12px; margin: 0 0 0 12px; padding: 12px 0 0 18px; border-left: 1px solid var(--app-control-border); }
