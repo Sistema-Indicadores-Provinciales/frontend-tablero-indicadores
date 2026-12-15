@@ -41,6 +41,7 @@ body:has(.local-assistant[open]) { overflow: hidden; }
 .assistant-finding { border-top: 1px solid var(--app-border); padding-top: 9px; margin-top: 9px; font-size: 16px; }
 .assistant-finding button { color: var(--app-primary); font-size: 13px; text-align: left; font-weight: 600; margin-right: 8px; }
 .assistant-finding button:hover, .assistant-mode button:hover { text-decoration: underline; }
+.assistant-answer summary { margin-top: 12px; padding: 8px 0; cursor: pointer; color: var(--app-primary); font-weight: 600; }
 .local-assistant footer { padding: 14px 18px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--app-border); }
 .assistant-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .assistant-actions button { border-radius: 16px; border: 1px solid var(--app-control-border); padding: 6px 10px; color: var(--app-primary); font-size: 13px; }

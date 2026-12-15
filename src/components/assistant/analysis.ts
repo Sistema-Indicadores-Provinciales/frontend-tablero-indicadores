@@ -1,6 +1,6 @@
 import type { ColumnAliases, SectionFilters, SectionWidgetRender, Widget } from 'types/Generator';
-import { chartNumberText, indicatorText, seriesNumberText } from 'utils/chartNumbers';
-import { columnLabel } from 'utils/generatorConfig';
+import { chartNumberText, indicatorText, seriesNumberText } from '../../utils/chartNumbers';
+import { columnLabel } from '../../utils/generatorConfig';
 
 export interface View {
   widgets: Widget[];
@@ -14,7 +14,7 @@ type Series = {
   incomplete: boolean; percent: boolean;
 };
 export type Finding = { text: string; sources: string[] };
-export type Answer = { intro: string; findings: Finding[] };
+export type Answer = { intro: string; findings: Finding[]; highlights?: number[] };
 export const intents = ['resumen', 'maximo', 'minimo', 'comparar', 'porcentaje', 'valor', 'desconocido'] as const;
 export type Intent = typeof intents[number];
 
@@ -25,6 +25,8 @@ const contains = (q: string, phrase: string) => !!phrase && (' ' + q + ' ').incl
 const answer = (intro: string, findings: Finding[] = []): Answer => ({ intro, findings });
 const finding = (s: Series, text: string): Finding => ({ text: s.seriesName ? s.seriesName + ' · ' + text : text, sources: [s.id] });
 const months = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+const personal = (field: string) => /\b(dni|cuil|correo|email|pacientes?|profesional(?:es)?|medicos?|apellidos?|telefonos?|documentos?|legajos?|nombres?|domicilio)\b/.test(normalize(field));
+const privateField = (key: string, aliases?: ColumnAliases) => personal(key) || personal(columnLabel(key, aliases));
 
 // Only displayed aggregates. Never pass the workspace, rows, map points or credentials to a model.
 function extract(widget: Widget, view: View): Series[] {
@@ -41,8 +43,7 @@ function extract(widget: Widget, view: View): Series[] {
   }
   if (!['bar', 'horizontal', 'line', 'area', 'pie', 'donut', 'stacked'].includes(kind)) return [];
   // Avoid repeating potentially identifying labels, even in a local summary.
-  const dimensions = [config.x_col, config.group_col].map(col => col + ' ' + columnLabel(col, view.aliases));
-  if (dimensions.some(col => /\b(dni|cuil|correo|email|paciente|profesional|medico|apellido|telefono|documento|legajo)\b/.test(normalize(col)))) return [];
+  if ([config.x_col, config.group_col].some(col => col && privateField(col, view.aliases))) return [];
   const pie = kind === 'pie' || kind === 'donut';
   const secondary = config.bar_label_mode === 'second_metric' && config.y_cols?.[0];
   const series = pie ? data.datasets.slice(0, 1) : data.datasets.filter(d => !secondary || d.metric !== secondary);
@@ -67,7 +68,8 @@ export function analyze(view: View) {
   const series = view.widgets.flatMap(widget => extract(widget, view));
   const omitted = view.widgets.length - new Set(series.map(s => s.id)).size;
   const filters = Object.entries(view.filters).map(([name, selection]) =>
-    columnLabel(name, view.aliases) + (selection.mode === 'exclude' ? ' excepto ' : ' · ') + selection.values.join(', '));
+    columnLabel(name, view.aliases) + (privateField(name, view.aliases) ? ' · filtro activo' :
+      (selection.mode === 'exclude' ? ' excepto ' : ' · ') + selection.values.join(', ')));
   const fixedPeriods = Object.entries(view.filters).flatMap(([key, selection]) =>
     /^(ano|mes)$/.test(normalize(columnLabel(key, view.aliases))) && selection.mode === 'include' && selection.values.length === 1
       ? [normalize(selection.values[0])] : []);
@@ -108,23 +110,49 @@ const breakdowns: Record<string, string[]> = {
   'extra-con-os': ['extra-iasep', 'extra-otras-os'],
   'extra-sin-os': ['extra-mdh', 'extra-cf'],
   'prest-total': ['prest-con', 'prest-sin'],
+  'extendido-total': ['extendido-masculino', 'extendido-femenino'],
+  'camas-total': ['camas-capital', 'camas-interior'],
+  'camas-det-total': ['camas-det-capital', 'camas-det-interior'],
+  'tub-total': ['tub-capital', 'tub-interior', 'tub-otros'],
 };
-function share(s: Series, all: Series[], match: Point[]) {
+function verifiedTotal(id: string, all: Series[]) {
+  const ids = breakdowns[id];
+  if (!ids) return;
+  const total = all.find(t => t.id === id && t.kind === 'counter' && !t.percent);
+  const parts = all.filter(t => ids.includes(t.id) && t.kind === 'counter' && !t.percent && t.points[0].value >= 0);
+  if (!total || parts.length !== ids.length || total.points[0].value <= 0 ||
+      parts.reduce((sum, t) => sum + t.points[0].value, 0) !== total.points[0].value) return;
+  return total;
+}
+
+function share(s: Series, all: Series[], match: Point[], q: string) {
   const missing = answer('No hay un total comparable para calcular ese porcentaje con los datos visibles.');
   if (s.kind === 'counter') {
     if (s.percent) return answer('Porcentaje del indicador', [finding(s, s.points[0].text)]);
     const group = Object.entries(breakdowns).find(([, ids]) => ids.includes(s.id));
     if (!group) return missing;
-    const total = all.find(t => t.id === group[0] && t.kind === 'counter' && !t.percent);
-    const parts = all.filter(t => group[1].includes(t.id) && t.kind === 'counter' && !t.percent && t.points[0].value >= 0);
-    if (!total || parts.length !== group[1].length || total.points[0].value <= 0 ||
-        parts.reduce((sum, t) => sum + t.points[0].value, 0) !== total.points[0].value) return missing;
-    const base = total.points[0];
+    const parent = verifiedTotal(group[0], all);
+    if (!parent) return missing;
+    let bases = [parent];
+    if (breakdowns['extra-total'].includes(parent.id)) {
+      const parentName = parent.id === 'extra-con-os' ? 'con obra social' : 'sin obra social';
+      const opposite = parent.id === 'extra-con-os' ? 'sin obra social' : 'con obra social';
+      if (contains(q, opposite)) return missing;
+      if (!contains(q, parentName)) {
+        const total = verifiedTotal('extra-total', all);
+        if (contains(q, 'total') || contains(q, 'derivaciones')) {
+          if (!total) return missing;
+          bases = [total];
+        } else if (total) bases = [total, parent];
+      }
+    }
     const p = s.points[0];
-    return answer('Participación en «' + total.title + '»', [{
-      text: s.title + ' representa el ' + number(p.value / base.value * 100) + ' % (' + p.text + ' de ' + base.text + ').',
-      sources: [s.id, total.id],
-    }]);
+    return answer(bases.length > 1 ? 'El porcentaje depende de la base elegida' : 'Participación en «' + bases[0].title + '»',
+      bases.map(base => ({
+        text: s.title + ' representa el ' + number(p.value / base.points[0].value * 100) + ' % (' + p.text + ' de ' + base.points[0].text + ')' +
+          (bases.length > 1 ? ' sobre «' + base.title + '»' : '') + '.',
+        sources: [s.id, base.id],
+      })));
   }
   if (s.kind !== 'pie' || s.incomplete || s.points.some(p => p.value < 0)) return missing;
   const sum = s.points.reduce((acc, p) => acc + p.value, 0);
@@ -134,22 +162,44 @@ function share(s: Series, all: Series[], match: Point[]) {
 }
 
 const stop = new Set('de en con sin por la el las los un una al del se y que para'.split(' '));
+const coverageCodes: Record<string, string> = {
+  'extra-iasep': 'iasep', 'extra-mdh': 'mdh', 'extra-cf': 'casa de formosa', 'extra-otras-os': 'otras obras sociales',
+};
 function score(q: string, s: Series) {
   const name = normalize(s.title);
-  const words = new Set((name + ' ' + normalize(s.dimension)).split(' '));
+  const axis = normalize(s.dimension);
+  const words = new Set((name + ' ' + axis).split(' '));
   const exact = contains(q, name) ? 20 + name.length : 0;
+  const dimension = contains(q, axis) ? 3 : 0;
   const labels = s.kind !== 'counter' && s.points.some(p => contains(q, normalize(p.label))) ? 5 : 0;
-  return exact + labels + q.split(' ').filter(w => !stop.has(w) && words.has(w)).length;
+  return exact + dimension + labels + q.split(' ').filter(w => !stop.has(w) && words.has(w)).length;
 }
 
-function summary(series: Series[]) {
+export const temporalSeries = (s: Series) => s.kind === 'series' && s.points.length > 1 && /^(mes|año|per[ií]odo)$/i.test(s.dimension);
+
+function summary(series: Series[]): Answer {
   const findings = series.map(s => {
     if (s.kind === 'counter') return finding(s, s.points[0].text);
     if (s.points.length === 1) return finding(s, s.points[0].label + ' · ' + s.points[0].text + ' (única categoría con datos).');
     if (s.points.every(p => p.value === s.points[0].value)) return finding(s, 'Todas las categorías con datos registran ' + s.points[0].text + '.');
     return finding(s, extremeText(s, true) + ' ' + extremeText(s, false) + missingNote(s));
   });
-  return answer('Resumen de los resultados visibles', findings);
+  const result = answer('Resumen de los resultados visibles', findings);
+  if (findings.length <= 3) return result;
+  // Give the total and trend priority, then cover different charts before repeating one.
+  const priority = [
+    series.find(s => s.kind === 'counter' && contains(normalize(s.title), 'total')),
+    series.find(temporalSeries),
+    series.find(s => s.kind !== 'counter' && !temporalSeries(s) && s.points.length > 1),
+    ...series,
+  ];
+  const highlights: number[] = [];
+  for (const item of priority) {
+    if (item && !highlights.some(index => series[index].id === item.id)) highlights.push(series.indexOf(item));
+    if (highlights.length === 3) break;
+  }
+  for (let i = 0; highlights.length < 3; i++) if (!highlights.includes(i)) highlights.push(i);
+  return { ...result, highlights };
 }
 
 export function respond(question: string, context: ReturnType<typeof analyze>, selected: string, intent = interpret(question)): Answer {
@@ -167,14 +217,23 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (periods.length && intent !== 'comparar' && intent !== 'valor')
     return answer('Para limitar el análisis a ese período, aplicá el filtro de la sección.');
   const mentionedCounter = all.find(s => s.kind === 'counter' && contains(q, normalize(s.title)));
+  const specific = Object.entries(coverageCodes).filter(([, phrase]) => contains(q, phrase));
+  if (!selected && specific.length && all.some(s => s.id === 'extra-total')) {
+    const item = all.find(s => s.id === specific[0][0]);
+    if (specific.length > 1 || !item || periods.length || !['porcentaje', 'valor'].includes(intent))
+      return answer('Consultá una cobertura por vez. Para acotar el período, aplicá el filtro de la sección.');
+    return intent === 'porcentaje' ? share(item, all, [], q) : answer('Valor del indicador', [finding(item, item.points[0].text)]);
+  }
   if (mentionedCounter && periods.length && !selected && !contains(normalize(mentionedCounter.title), 'total'))
     return answer('Ese contador no tiene un desglose por categoría en esta vista. Aplicá los filtros correspondientes.');
   const ranking = intent === 'maximo' || intent === 'minimo';
   const candidates = scope.filter(s => (!(ranking || intent === 'comparar') || s.kind !== 'counter') &&
     periods.every(period => matchesPeriod(s, period)));
   const asksCount = intent === 'valor' && /\b(cuantos|cuantas|cantidad)\b/.test(q);
-  const totalCandidate = (s: Series) => asksCount && s.kind === 'counter' && contains(normalize(s.title), 'total') && score(q, s) > 0;
-  const ranked = candidates.map(s => ({ s, score: score(q, s) + Number(totalCandidate(s)) })).sort((a, b) => b.score - a.score);
+  // A filtered year describes the entire section, not just the graph with that year on its axis.
+  const subject = q.split(' ').filter(word => !context.fixedPeriods.includes(word)).join(' ');
+  const totalCandidate = (s: Series) => asksCount && s.kind === 'counter' && contains(normalize(s.title), 'total') && score(subject, s) > 0;
+  const ranked = candidates.map(s => ({ s, score: score(subject, s) + Number(totalCandidate(s)) })).sort((a, b) => b.score - a.score);
   if (!ranked.length) return answer('Elegí un gráfico con categorías y valores para esa consulta.');
   if (ranked[1]?.score === ranked[0].score || (!selected && !ranked[0].score && scope.length > 1))
     return answer('Para precisar la respuesta, elegí un gráfico en «Consultar» y volvé a preguntar.');
@@ -183,7 +242,7 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (mentionedCounter && ranking && !contains(normalize(s.title), normalize(mentionedCounter.title)))
     return answer('No puedo cruzar ese contador con este gráfico. Aplicá primero el filtro de la sección.');
   if (ranking) return answer('Entre las categorías visibles', [finding(s, extremeText(s, intent === 'maximo') + missingNote(s))]);
-  if (intent === 'porcentaje') return share(s, all, matched);
+  if (intent === 'porcentaje') return share(s, all, matched, q);
   if (intent === 'comparar') {
     if (matched.length !== 2 || normalize(matched[0].label) === normalize(matched[1].label))
       return answer('Indicá dos categorías de la misma serie, por ejemplo «Compará enero y marzo».');

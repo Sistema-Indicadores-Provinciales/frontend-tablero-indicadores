@@ -22,6 +22,21 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 | ¿Cuántas atenciones hubo en diciembre? | Indicar que no figura en la vista |
 | ¿Qué mes tuvo más atenciones sin cobertura? | Evitar cruzar dos desgloses sin información conjunta |
 
+## Prueba interna con Salud
+
+En el entorno de revisión de Salud, abrir la sección con un usuario ADMIN y pulsar **Consultar sección**. Cuando hay más de tres resultados, el resumen presenta primero tres de ellos. Da prioridad al total, a una serie temporal y a otro gráfico de categorías cuando existen. El desplegable permite consultar todas las demás series con sus enlaces. Las acciones de máximo, mínimo y comparación indican qué gráfico se usa.
+
+| Sección | Prueba | Qué verificar |
+| --- | --- | --- |
+| Causas de mortalidad | Elegir un año y preguntar «¿Qué distrito tuvo más defunciones?» | Debe usar el eje de distrito. Repetir con el número del año filtrado. La referencia debe llevar al mismo gráfico. |
+| Derivaciones extraprovinciales | Pulsar **% de IASEP** | Comparar con el total de derivaciones y con el subtotal con obra social. Ambas bases aparecen identificadas si se pueden comprobar. |
+| Derivaciones extraprovinciales | Preguntar «¿Qué porcentaje del total corresponde a IASEP?» | Debe mostrar solo el total como base. Repetir con el filtro de un mes. |
+| Detalle de prestaciones médicas | Pulsar **% sin cobertura** | Comprobar el cálculo con los indicadores visibles. Si falta una parte del desglose, el acceso rápido se oculta. |
+
+Los porcentajes de contadores se habilitan para desgloses conocidos de prestaciones, derivaciones, camas, mortalidad extendida y tuberculosis. Se verifican las sumas de cada nivel utilizado. Si el denominador es cero, faltan categorías o las sumas difieren, el asistente evita calcular esa participación. Las preguntas sobre cobertura y período requieren un filtro aplicado cuando el gráfico carece de ese cruce.
+
+La prueba permite comparar la respuesta con los datos que ya devolvió Analytics. La fidelidad de una hoja o de una fórmula respecto del informe original se revisa por separado. Una sección que no llega a cargar debe corregirse en su fuente o configuración antes de usar el asistente.
+
 ## Diseño y límites
 
 El motor reconoce expresiones directas y cuenta con un clasificador de vecinos cercanos integrado en la aplicación. Compara grupos de tres caracteres con ejemplos ficticios en castellano. Si hay poca similitud o dos intenciones compiten, pide aclaración. No aprende de las preguntas de los usuarios. El modelo opcional de Chrome, si se activa, se consulta antes de recurrir al clasificador para las frases que las reglas directas no resuelven.
@@ -31,13 +46,13 @@ El motor reconoce expresiones directas y cuenta con un clasificador de vecinos c
 - **Cálculos.** El código compara dos etiquetas de una serie en el orden consultado. Muestra variación relativa cuando la base es positiva y la serie no expresa porcentajes. Un máximo corresponde a las categorías visibles y puede incluir «Otros». Los empates se indican. La participación se calcula sobre las porciones de una torta o sobre un grupo explícito de indicadores de Salud cuyo desglose coincide con el total. Si el total es cero o faltan partes, no calcula esa proporción.
 - **Preguntas.** El modo estadístico reconoce un conjunto acotado de preguntas en castellano. Cada consulta es independiente. El resumen se construye con plantillas y muestra las fuentes utilizadas. Ante preguntas ambiguas puede requerir elegir un gráfico. El prototipo no evalúa causas, predice, consulta otras secciones ni puede reconstruir cruces a partir de totales separados. Una interpretación equivocada sigue siendo posible. Verificar la fuente antes de usar un resultado en un informe.
 - **Modelo opcional.** El usuario activa la [Prompt API local de Chrome](https://developer.chrome.com/docs/ai/prompt-api) por conversación. Se comprueba disponibilidad en español y solo se crea una sesión si la respuesta es `available`. No se incluye un modelo en el repositorio ni se programa una descarga. Para preguntas no reconocidas se pasa únicamente la pregunta al modelo local. Solo se acepta una intención de una lista cerrada. Las cifras y la redacción final se producen en código. Cada sesión del modelo se destruye al terminar. Si el equipo no tiene el modelo se usa el motor estadístico. No hay alternativa en la nube.
-- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. No se agregan registros de preguntas, almacenamiento persistente, exportaciones ni llamadas de red del chat. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
+- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. No se agregan registros de preguntas, almacenamiento persistente, exportaciones ni llamadas de red del chat. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
 
 ## Validación y pasos para un despliegue futuro
 
 | Etapa | Alcance y condición para avanzar |
 | --- | --- |
-| 1. Demo local | Comprobar cifras, filtros, fuentes, estados incompletos y funcionamiento offline con datos ficticios. Ejecutar `npm run test:browser -- assistant.spec.ts`, `npm run test:browser` y `npm run build`. |
+| 1. Demo local | Comprobar cifras, filtros, fuentes, estados incompletos y funcionamiento offline con datos ficticios. Ejecutar `npm run test:browser -- assistant.spec.ts assistant-analysis.spec.ts`, `npm run test:browser` y `npm run build`. |
 | 2. Prueba interna | Verificar el modelo local real en un equipo compatible y administrado. Usar una base separada con información de prueba autorizada. Comparar resultados por sección con los gráficos y registrar los casos no resueltos sin guardar consultas reales. |
 | 3. Revisión de confidencialidad | Acordar con responsables qué secciones, dimensiones y niveles de agregación pueden habilitarse. Reemplazar la heurística por una lista explícita permitida, probar sesiones vencidas y revisar tráfico y políticas del navegador. Evaluar aislamiento adicional respecto de scripts de terceros. |
 | 4. Decisión de publicación | Requiere aprobación expresa. Mantener apagado por defecto, definir el grupo piloto, validar roles y revocaciones y preparar desactivación inmediata. No habilitar la demo ni el servidor de desarrollo en la red institucional. |

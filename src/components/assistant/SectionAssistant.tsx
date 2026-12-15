@@ -5,13 +5,13 @@ import Send from '@mui/icons-material/SendRounded';
 import Insights from '@mui/icons-material/InsightsRounded';
 import Shield from '@mui/icons-material/ShieldOutlined';
 import Arrow from '@mui/icons-material/ArrowOutwardRounded';
-import { analyze, interpret, respond, type Answer, type View } from './analysis';
+import { analyze, interpret, respond, temporalSeries, type Answer, type View } from './analysis';
 import { available, classify } from './localModel';
 import { classifyExamples } from './examples';
 import './assistant.css';
 
 type Props = View & { title: string };
-type Exchange = { question: string; answer: Answer; method?: string };
+type Exchange = { id: number; question: string; answer: Answer; method?: string };
 
 export default function SectionAssistant(props: Props) {
   const [open, setOpen] = useState(false);
@@ -26,6 +26,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   const dialog = useRef<HTMLDialogElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const active = useRef<AbortController | null>(null);
+  const nextId = useRef(0);
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState<Exchange[]>([]);
   const [pending, setPending] = useState(false);
@@ -33,13 +34,19 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   const [mode, setMode] = useState<'basic' | 'checking' | 'local' | 'unavailable'>('basic');
   const context = useMemo(() => analyze({ widgets, results, filters, aliases }), [widgets, results, filters, aliases]);
   const focus = selected ? context.series[Number(selected)] : undefined;
-  const sample = focus ?? context.series.find(s => s.kind !== 'counter' && s.points.length > 1);
+  const sample = focus ?? context.series.find(temporalSeries)
+    ?? context.series.find(s => s.kind !== 'counter' && s.points.length > 1);
   const comparison = sample && sample.points.length > 1 && sample.points[0].label !== sample.points[sample.points.length - 1].label
     ? 'Compará ' + sample.points[0].label + ' y ' + sample.points[sample.points.length - 1].label : '';
-  const choices = [
-    focus ? 'Resumí este gráfico' : 'Resumí la sección',
-    ...(sample && sample.kind !== 'counter' ? ['Máximo', 'Mínimo', ...(comparison && comparison.length < 90 ? [comparison] : [])] : []),
-  ];
+  const quickActions = sample && sample.kind !== 'counter' ? ['Máximo', 'Mínimo', ...(comparison && comparison.length < 90 ? [comparison] : [])] : [];
+  const shareQuestion = useMemo(() => {
+    const field = context.series.find(s => s.id === 'extra-iasep' || s.id === 'pdet-sin');
+    if (!field) return;
+    const text = field.id === 'extra-iasep' ? '% de IASEP' : '% sin cobertura';
+    if (respond(text, context, '').findings.length) return text;
+  }, [context]);
+  const choices = [focus ? 'Resumí este gráfico' : 'Resumí la sección', ...quickActions];
+  if (!focus && shareQuestion) choices.push(shareQuestion);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -82,9 +89,28 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
       inferred = classifyExamples(text);
       if (inferred !== 'desconocido') method = 'Interpretado por similitud con ejemplos locales';
     }
-    const scope = quick && text !== choices[0] && sample ? String(context.series.indexOf(sample)) : selected;
+    const scope = quick && quickActions.includes(text) && sample ? String(context.series.indexOf(sample)) : selected;
     const answer = respond(text, context, scope, inferred);
-    setHistory(previous => [...previous.slice(-9), { question: text, answer, method }]);
+    const id = nextId.current++;
+    setHistory(previous => [...previous.slice(-9), { id, question: text, answer, method }]);
+  }
+
+  function findings({ findings: items, highlights }: Answer) {
+    const cards = items.map((item, index) => <div className="assistant-finding" key={index}>
+      {item.sources.map(id => <button key={id} type="button" title="Cerrar la consulta y ver gráfico" onClick={() => goTo(id)}>
+        {widgets.find(w => w.id === id)?.title} <Arrow sx={{ fontSize: 14 }} />
+      </button>)}
+      <div>{item.text}</div>
+    </div>);
+    if (!highlights) return cards;
+    const more = cards.filter((_, i) => !highlights.includes(i));
+    return <>
+      {highlights.map(i => cards[i])}
+      <details>
+        <summary>{more.length === 1 ? '1 resultado adicional' : more.length + ' resultados adicionales'}</summary>
+        {more}
+      </details>
+    </>;
   }
 
   return <dialog ref={dialog} className="local-assistant" aria-labelledby="assistant-title"
@@ -111,16 +137,11 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
           <p>{context.series.length ? 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.' : 'No hay resultados numéricos compatibles. Revisá los filtros de la sección.'}</p>
           <div className="assistant-privacy"><Shield fontSize="small" /> <span>Las preguntas se procesan en este equipo y se borran al cerrar. Evitá incluir datos personales.</span></div>
         </div>}
-        {history.map(({ question: text, answer, method }, i) => <article key={i}>
+        {history.map(({ id, question: text, answer, method }) => <article key={id}>
           <div className="assistant-question">{text}</div>
           <div className="assistant-answer">
             <strong>{answer.intro}</strong>
-            {answer.findings.map((item, j) => <div className="assistant-finding" key={j}>
-              {item.sources.map(id => <button key={id} type="button" title="Cerrar la consulta y ver gráfico" onClick={() => goTo(id)}>
-                {widgets.find(w => w.id === id)?.title} <Arrow sx={{ fontSize: 14 }} />
-              </button>)}
-              <div>{item.text}</div>
-            </div>)}
+            {findings(answer)}
             {method && <small>{method}</small>}
           </div>
         </article>)}

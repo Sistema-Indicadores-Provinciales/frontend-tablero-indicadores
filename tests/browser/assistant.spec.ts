@@ -20,6 +20,13 @@ test('answers with no network, cites visible widgets, forgets questions on close
   page.on('request', req => requests.push(req.url()));
   await context.setOffline(true);
   try {
+    await page.getByRole('button', { name: '% sin cobertura' }).click();
+    await expect(answer(page)).toContainText('41,86 % (360 de 860)');
+    await page.getByRole('button', { name: 'Resumí la sección' }).click();
+    await expect(answer(page).getByRole('button')).toHaveCount(3);
+    await expect(answer(page).getByRole('button', { name: 'Atenciones por mes' })).toBeVisible();
+    await answer(page).getByText('4 resultados adicionales').click();
+    await expect(answer(page).getByRole('button')).toHaveCount(7);
     await ask(page, '¿Qué porcentaje de las atenciones corresponde a personas sin cobertura?');
     await expect(answer(page)).toContainText('41,86 % (360 de 860)');
     await expect(answer(page).getByRole('button')).toHaveCount(2);
@@ -159,6 +166,7 @@ test('admin can ask only about eligible results and loses the assistant on autho
   await ask(page, 'Resumí la sección');
   await expect(answer(page)).toContainText('Total de atenciones');
   await expect(answer(page)).not.toContainText(/Otro período|Sin filas|Dato individual|Detalle|Fallido/);
+  await expect(page.getByRole('button', { name: '% sin cobertura' })).toHaveCount(0);
   await ask(page, '¿Qué porcentaje representa sin cobertura?');
   await expect(answer(page)).toContainText('No hay un total comparable');
   await close(page);
