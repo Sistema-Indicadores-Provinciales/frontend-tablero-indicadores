@@ -10,17 +10,30 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 2. Probar las consultas de la tabla sin filtros. Si hay dos series posibles, elegir una en **Consultar**.
 3. Cerrar el panel, filtrar solamente enero y volver a abrirlo. El total debe pasar de 860 a 100. La participación sin cobertura debe pasar de 41,86 % a 40 %.
 4. Repetir en modo oscuro y en vista móvil. Probar sin conexión después de cargar la demo.
-5. En un equipo institucional autorizado, probar **Usar IA instalada**. Si el modelo no está listo, las funciones estadísticas siguen disponibles. No se necesita habilitar la IA para verificar los cálculos.
+5. Para probar un modelo ya instalado en un equipo autorizado, elegir **Activar Ollama** o **Usar Chrome**. Si el modelo no está listo, las funciones estadísticas siguen disponibles.
 
 | Consulta de prueba | Respuesta esperada |
 | --- | --- |
 | ¿Qué mes tuvo más atenciones? | Junio, 180 |
-| ¿En qué mes se tocó techo? | Junio, 180. Se interpreta por similitud con ejemplos locales si no se activa el modelo de Chrome. |
+| ¿En qué mes se tocó techo? | Junio, 180. Con Ollama activo, la respuesta debe indicar que se interpretó con EmbeddingGemma. |
 | ¿Qué porcentaje de las atenciones corresponde a personas sin cobertura? | 360 de 860, 41,86 % |
 | Compará enero y marzo | De 100 a 150, +50 % |
 | Compará marzo y enero | De 150 a 100, −33,33 % |
 | ¿Cuántas atenciones hubo en diciembre? | Indicar que no figura en la vista |
 | ¿Qué mes tuvo más atenciones sin cobertura? | Evitar cruzar dos desgloses sin información conjunta |
+
+## Probar Ollama en la PC de revisión
+
+1. En la carpeta `sistema`, abrir una terminal de PowerShell y ejecutar `.\Iniciar-Ollama-Local.ps1` si el servicio todavía no está iniciado. Dejarla abierta. La copia portátil, el script y los pesos están fuera de los repositorios. El script no instala programas ni descarga modelos.
+2. En otra terminal del frontend ejecutar `npm run demo:asistente` y abrir [la demo con datos ficticios](http://127.0.0.1:5191/dev/asistente.html). Elegir **Consultar sección** y **Activar Ollama**. Esperar a que se lea **Ollama local · EmbeddingGemma**.
+3. Escribir «Dame una mirada general de los indicadores» y luego «¿Cómo quedó enero respecto de marzo?». Sin filtros deben aparecer el total de 860 y la comparación de 100 a 150, con un aumento del 50 %. Las consultas directas y los botones rápidos se resuelven sin usar el modelo.
+4. **Desactivar IA** vuelve al cálculo integrado. Cerrar el panel descarta las preguntas y la activación. La aplicación no reconecta el modelo por su cuenta.
+
+El piloto usa [EmbeddingGemma de 300 millones de parámetros](https://ollama.com/library/embeddinggemma:300m-qat-q4_0) cuantizado, de unos 239 MB, en CPU. La instalación inicial requiere obtener Ollama y los archivos del modelo. Para reproducir la prueba en otro equipo se necesita una copia autorizada de Ollama con `/api/status`, el mismo modelo y una instancia dedicada con `OLLAMA_HOST=127.0.0.1:11439` y `OLLAMA_NO_CLOUD=1`. En revisión se probó la versión 0.40.22. El modelo y la versión del manifiesto se fijan en `src/components/assistant/ollama.ts`.
+
+Al activar, el navegador envía al servicio de esta PC ejemplos ficticios en español. En las preguntas que requieren interpretación, envía solo el texto de esa pregunta. No adjunta resultados, filas, títulos de gráficos, filtros, credenciales ni historial. Antes de cada envío comprueba el modo sin nube y el identificador SHA-256 del modelo instalado. Rechaza redirecciones. Si falla la verificación o se interrumpe el servicio, el asistente sigue con el cálculo integrado. No deriva consultas a un proveedor externo.
+
+El modelo convierte textos en vectores para reconocer la intención por similitud. No redacta respuestas libres. La aplicación resuelve las operaciones y arma el resumen con cifras de los gráficos accesibles. Una formulación ambigua puede necesitar aclaraciones. El modelo no aprende de las preguntas.
 
 ## Prueba interna con Salud
 
@@ -42,14 +55,14 @@ La prueba permite comparar la respuesta con los datos que ya devolvió Analytics
 
 ## Diseño y límites
 
-El motor reconoce expresiones directas y cuenta con un clasificador de vecinos cercanos integrado en la aplicación. Compara grupos de tres caracteres con ejemplos ficticios en castellano. Si hay poca similitud o dos intenciones compiten, pide aclaración. No aprende de las preguntas de los usuarios. El modelo opcional de Chrome, si se activa, se consulta antes de recurrir al clasificador para las frases que las reglas directas no resuelven.
+El motor reconoce expresiones directas y cuenta con un clasificador de vecinos cercanos integrado en la aplicación. Compara grupos de tres caracteres con ejemplos ficticios en castellano. Si hay poca similitud o dos intenciones compiten, pide aclaración. El modelo opcional elegido para esa conversación se consulta antes de recurrir al clasificador integrado para las frases que las reglas directas no resuelven.
 
 - **Vista autorizada.** En la aplicación real, el botón está limitado al entorno de desarrollo, direcciones de loopback, usuarios ADMIN y secciones guardadas del generador con resultados cargados. El control de interfaz es una restricción del piloto. Los permisos de lectura siguen dependiendo de Analytics. El código de desarrollo queda fuera de la compilación de producción. La demo solo contiene datos de ejemplo.
 - **Insumos.** El asistente lee el resultado de la sección ya disponible en React. No vuelve a consultar la fuente. Usa indicadores numéricos y series de barras, líneas, áreas, tortas y anillos. Excluye tablas, mapas, texto libre de indicadores, errores, gráficos con filtros ignorados y series sin datos, salvo ceros definidos explícitamente. Las etiquetas de algunas columnas potencialmente personales se omiten por nombre. Esta heurística no garantiza anonimización.
 - **Cálculos.** El código compara dos etiquetas de una serie en el orden consultado. Muestra variación relativa cuando la base es positiva y la serie no expresa porcentajes. Un máximo corresponde a las categorías visibles y puede incluir «Otros». Los empates se indican. La participación se calcula sobre las porciones de una torta o sobre un grupo explícito de indicadores de Salud cuyo desglose coincide con el total. Si el total es cero o faltan partes, no calcula esa proporción.
 - **Preguntas.** El modo estadístico reconoce un conjunto acotado de preguntas en castellano. Cada consulta es independiente. El resumen se construye con plantillas y muestra las fuentes utilizadas. Ante preguntas ambiguas puede requerir elegir un gráfico. El prototipo no evalúa causas, predice, consulta otras secciones ni puede reconstruir cruces a partir de totales separados. Una interpretación equivocada sigue siendo posible. Verificar la fuente antes de usar un resultado en un informe.
-- **Modelo opcional.** El usuario activa la [Prompt API local de Chrome](https://developer.chrome.com/docs/ai/prompt-api) por conversación. Se comprueba disponibilidad en español y solo se crea una sesión si la respuesta es `available`. No se incluye un modelo en el repositorio ni se programa una descarga. Para preguntas no reconocidas se pasa únicamente la pregunta al modelo local. Solo se acepta una intención de una lista cerrada. Las cifras y la redacción final se producen en código. Cada sesión del modelo se destruye al terminar. Si el equipo no tiene el modelo se usa el motor estadístico. No hay alternativa en la nube.
-- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. No se agregan registros de preguntas, almacenamiento persistente, exportaciones ni llamadas de red del chat. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
+- **Chrome opcional.** El usuario activa la [Prompt API local de Chrome](https://developer.chrome.com/docs/ai/prompt-api) por conversación. Se comprueba disponibilidad en español y solo se crea una sesión si la respuesta es `available`. No se incluye un modelo en el repositorio ni se programa una descarga. Para preguntas no reconocidas se pasa únicamente la pregunta al modelo local. Solo se acepta una intención de una lista cerrada. Cada sesión del modelo se destruye al terminar.
+- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. Las preguntas con indicios de documentos, teléfonos, correos o direcciones web se descartan antes de consultar el modelo. Esta comprobación no detecta todos los datos personales. El chat no guarda preguntas en disco. Su única conexión HTTP es la instancia local de Ollama cuando se activa. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
 
 ## Validación y pasos para un despliegue futuro
 
@@ -60,4 +73,12 @@ El motor reconoce expresiones directas y cuenta con un clasificador de vecinos c
 | 3. Revisión de confidencialidad | Acordar con responsables qué secciones, dimensiones y niveles de agregación pueden habilitarse. Reemplazar la heurística por una lista explícita permitida, probar sesiones vencidas y revisar tráfico y políticas del navegador. Evaluar aislamiento adicional respecto de scripts de terceros. |
 | 4. Decisión de publicación | Requiere aprobación expresa. Mantener apagado por defecto, definir el grupo piloto, validar roles y revocaciones y preparar desactivación inmediata. No habilitar la demo ni el servidor de desarrollo en la red institucional. |
 
-Los casos de navegador usan datos sintéticos y simulan disponibilidad y respuestas del modelo. Un resultado verde de esas pruebas no acredita que un dispositivo tenga instalado el modelo ni que el uso institucional esté aprobado.
+Por defecto, los casos de navegador usan datos sintéticos y simulan disponibilidad y respuestas del modelo. Con Ollama iniciado, se puede incluir una prueba de una sección ficticia con el servicio real desde PowerShell en el frontend.
+
+```powershell
+$env:RUN_LOCAL_OLLAMA = '1'
+npm run test:browser -- assistant.spec.ts assistant-analysis.spec.ts
+Remove-Item Env:RUN_LOCAL_OLLAMA
+```
+
+El resultado de estas pruebas no acredita que el uso institucional esté aprobado.

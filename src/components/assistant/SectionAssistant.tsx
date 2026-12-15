@@ -5,8 +5,9 @@ import Send from '@mui/icons-material/SendRounded';
 import Insights from '@mui/icons-material/InsightsRounded';
 import Shield from '@mui/icons-material/ShieldOutlined';
 import Arrow from '@mui/icons-material/ArrowOutwardRounded';
-import { analyze, interpret, respond, temporalSeries, type Answer, type View } from './analysis';
+import { analyze, interpret, respond, sensitiveQuestion, temporalSeries, type Answer, type View } from './analysis';
 import { available, classify } from './localModel';
+import { connectOllama, type LocalClassifier } from './ollama';
 import { classifyExamples } from './examples';
 import './assistant.css';
 
@@ -31,7 +32,11 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   const [history, setHistory] = useState<Exchange[]>([]);
   const [pending, setPending] = useState(false);
   const [selected, setSelected] = useState('');
-  const [mode, setMode] = useState<'basic' | 'checking' | 'local' | 'unavailable'>('basic');
+  const [mode, setMode] = useState<'basic' | 'chrome' | 'ollama'>('basic');
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState('');
+  const model = useRef<LocalClassifier | null>(null);
+  const busy = pending || checking;
   const context = useMemo(() => analyze({ widgets, results, filters, aliases }), [widgets, results, filters, aliases]);
   const focus = selected ? context.series[Number(selected)] : undefined;
   const sample = focus ?? context.series.find(temporalSeries)
@@ -50,7 +55,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    return () => { active.current?.abort(); element.close(); };
+    return () => { active.current?.abort(); model.current = null; element.close(); };
   }, []);
   useEffect(() => {
     const panel = log.current;
@@ -66,33 +71,66 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
     element?.scrollIntoView({ block: 'center' });
   }
 
+  function disableModel(message = '') {
+    model.current = null;
+    setMode('basic');
+    setNotice(message);
+  }
+
+  async function activate(provider: 'chrome' | 'ollama') {
+    const controller = new AbortController();
+    active.current = controller;
+    setNotice('');
+    setChecking(true);
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
+      const classifier = provider === 'ollama' ? await connectOllama(signal) : await available() ? classify : null;
+      if (controller.signal.aborted) return;
+      if (!classifier) {
+        disableModel('Solo clasificador integrado');
+        return;
+      }
+      model.current = classifier;
+      setMode(provider);
+    } catch {
+      if (!controller.signal.aborted) disableModel(provider === 'ollama'
+        ? 'No se pudo verificar Ollama local. Revisá que esté iniciado con la nube desactivada y el modelo instalado.'
+        : 'El modelo de Chrome no está disponible. Sigue disponible el cálculo local.');
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
+
   async function ask(input: string, quick = false) {
     const text = input.trim();
-    if (!text || pending) return;
+    if (!text || busy) return;
     setQuestion('');
     const controller = new AbortController();
     active.current = controller;
+    const sensitive = sensitiveQuestion(text);
     const intent = interpret(text);
     let inferred = intent;
     let method: string | undefined;
-    if (mode === 'local' && !quick && intent === 'desconocido') {
+    if (model.current && !quick && intent === 'desconocido' && !sensitive) {
       setPending(true);
       const timeout = AbortSignal.timeout(12000);
       try {
-        inferred = await classify(text, AbortSignal.any([controller.signal, timeout]));
-      } catch { setMode('unavailable'); }
+        inferred = await model.current(text, AbortSignal.any([controller.signal, timeout]));
+      } catch { disableModel('Se perdió la conexión con el modelo. Sigue disponible el cálculo local.'); }
       if (controller.signal.aborted) return;
       setPending(false);
-      if (inferred !== 'desconocido') method = 'Interpretado por el modelo local de Chrome';
+      if (inferred !== 'desconocido') method = mode === 'ollama'
+        ? 'Interpretado por Ollama local · EmbeddingGemma' : 'Interpretado por el modelo local de Chrome';
     }
-    if (inferred === 'desconocido') {
+    if (!sensitive && inferred === 'desconocido') {
       inferred = classifyExamples(text);
       if (inferred !== 'desconocido') method = 'Interpretado por similitud con ejemplos locales';
     }
     const scope = quick && quickActions.includes(text) && sample ? String(context.series.indexOf(sample)) : selected;
     const answer = respond(text, context, scope, inferred);
     const id = nextId.current++;
-    setHistory(previous => [...previous.slice(-9), { id, question: text, answer, method }]);
+    const entry = { id, question: sensitive ? 'Consulta con posibles datos personales' : text, answer, method };
+    setHistory(previous => [...previous.slice(-9), entry]);
   }
 
   function findings({ findings: items, highlights }: Answer) {
@@ -122,7 +160,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
       </header>
       <div className="assistant-scope">
         <label>Consultar
-          <select value={selected} disabled={pending} onChange={e => { setSelected(e.target.value); setHistory([]); setQuestion(''); }}>
+          <select value={selected} disabled={busy} onChange={e => { setSelected(e.target.value); setHistory([]); setQuestion(''); }}>
             <option value="">Toda la sección</option>
             {context.series.map((s, index) => <option key={index} value={index}>{s.title}</option>)}
           </select>
@@ -151,21 +189,21 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
         {!!context.series.length && <>
           {sample && !focus && <div className="assistant-hint">Para máximos y comparaciones · {sample.title}</div>}
           <div className="assistant-actions">{choices.map(label =>
-            <button type="button" key={label} disabled={pending} onClick={() => ask(label, true)}>{label}</button>)}</div>
+            <button type="button" key={label} disabled={busy} onClick={() => ask(label, true)}>{label}</button>)}</div>
           <form autoComplete="off" onSubmit={event => { event.preventDefault(); void ask(question); }}>
             <input autoComplete="off" aria-label="Pregunta sobre la sección" placeholder="Escribí tu pregunta…" spellCheck={false}
-              autoCorrect="off" maxLength={320} disabled={pending} value={question} onChange={event => setQuestion(event.target.value)} />
-            <button aria-label="Enviar pregunta" type="submit" disabled={pending || !question.trim()}><Send fontSize="small" /></button>
+              autoCorrect="off" maxLength={320} disabled={busy} value={question} onChange={event => setQuestion(event.target.value)} />
+            <button aria-label="Enviar pregunta" type="submit" disabled={busy || !question.trim()}><Send fontSize="small" /></button>
           </form>
         </>}
-        <div className="assistant-mode"><span><Shield sx={{ fontSize: 15 }} />{mode === 'local' ? 'IA local para preguntas libres' : 'Cálculo local'}</span>
-          {mode === 'unavailable' ? <span>Solo clasificador integrado</span>
-            : <button type="button" disabled={mode === 'checking' || pending} onClick={async () => {
-              if (mode === 'local') { setMode('basic'); return; }
-              setMode('checking');
-              setMode(await available() ? 'local' : 'unavailable');
-            }}>{mode === 'local' ? 'Desactivar IA' : mode === 'checking' ? 'Comprobando…' : 'Usar IA instalada'}</button>}
+        <div className="assistant-mode"><span role="status"><Shield sx={{ fontSize: 15 }} />{checking ? 'Comprobando…'
+          : mode === 'ollama' ? 'Ollama local · EmbeddingGemma' : mode === 'chrome' ? 'IA local de Chrome' : 'Cálculo local'}</span>
+          {mode === 'basic' ? <>
+            <button type="button" disabled={busy} onClick={() => activate('ollama')}>Activar Ollama</button>
+            <button type="button" disabled={busy} onClick={() => activate('chrome')}>Usar Chrome</button>
+          </> : <button type="button" disabled={busy} onClick={() => disableModel()}>Desactivar IA</button>}
         </div>
+        {notice && <div className="assistant-note" role="status">{notice}</div>}
       </footer>
     </div>
   </dialog>;

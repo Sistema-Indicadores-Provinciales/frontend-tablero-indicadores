@@ -27,6 +27,9 @@ const finding = (s: Series, text: string): Finding => ({ text: s.seriesName ? s.
 const months = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const personal = (field: string) => /\b(dni|cuil|correo|email|pacientes?|profesional(?:es)?|medicos?|apellidos?|telefonos?|documentos?|legajos?|nombres?|domicilio)\b/.test(normalize(field));
 const privateField = (key: string, aliases?: ColumnAliases) => personal(key) || personal(columnLabel(key, aliases));
+export const sensitiveQuestion = (text: string) =>
+  /\b(dni|cuil|cuit|documentos?|legajos?|domicilios?|telefonos?|correos?|emails?|apellidos?|contrasenas?|nombres? de (los |las )?(pacientes?|medicos?|profesionales?))\b/.test(normalize(text)) ||
+  /@|https?:\/\/|(?:\d[ .-]?){7}/i.test(text);
 
 // Only displayed aggregates. Never pass the workspace, rows, map points or credentials to a model.
 function extract(widget: Widget, view: View): Series[] {
@@ -81,9 +84,9 @@ export function interpret(q: string): Intent {
   if (/\b(resum\w*|informe|sintesis|panorama|resena|destacados|principales indicadores|que se destaca|como estamos)\b/.test(text)) return 'resumen';
   if (/\b(compara\w*|diferencia\w*|versus|vs|frente a|contra|cambio|aumento|disminuyo|evolucion\w*|variacion|crecio|tendencia)\b/.test(text)) return 'comparar';
   if (/[%]|\b(porcentaje\w*|proporcion|participacion|representa\w*|por ciento|parte del total|pesa en el total)\b/.test(text)) return 'porcentaje';
-  if (/\b(maxim[oa]s?|mayor\w*|mas|alto|alta|pico|lider\w*|superior)\b/.test(text)) return 'maximo';
-  if (/\b(minim[oa]s?|menor\w*|menos|bajo|baja|inferior)\b/.test(text)) return 'minimo';
-  if (/\b(total\w*|cuant\w*|valor\w*|cantidad\w*|cifra\w*|numero|dato)\b/.test(text)) return 'valor';
+  if (/\b(maxim[oa]s?|mayor\w*|mas|alto|alta|pico|lider\w*|superior|quedo (?:en (?:el )?primer lugar|primer[oa]))\b/.test(text)) return 'maximo';
+  if (/\b(minim[oa]s?|menor\w*|menos|bajo|baja|inferior|quedo (?:en (?:el )?ultimo lugar|ultim[oa]))\b/.test(text)) return 'minimo';
+  if (/\b(total\w*|cuant\w*|valor\w*|cantidad\w*|cifra\w*|numero|dato|que (?:se )?(?:marco|registro))\b/.test(text)) return 'valor';
   return 'desconocido';
 }
 
@@ -245,7 +248,7 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   const all = context.series;
   const scope = selected ? all.filter((_, index) => String(index) === selected) : all;
   if (!scope.length) return answer('No hay resultados numéricos compatibles con los filtros actuales.');
-  if (/\b(dni|cuil|documentos?|legajos?|domicilios?|telefonos?|correos?|emails?|apellidos?)\b/.test(q))
+  if (sensitiveQuestion(question))
     return answer('Solo puedo consultar datos agrupados. No muestro identificadores ni datos de contacto.');
   if (/\b(por que|causa de que|motivo de que|predecir|pronostico|prediccion|futuro|proximo|anterior|ayer|hoy|manana)\b/.test(q))
     return answer('Solo puedo describir los valores visibles. Para comparar períodos, indicá dos etiquetas que aparezcan en el mismo gráfico.');

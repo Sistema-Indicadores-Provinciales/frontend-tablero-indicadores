@@ -124,6 +124,20 @@ test('uses the filtered year as context and prefers the requested axis over a gr
   expect(respond('¿Qué distrito tuvo más defunciones en 2024?', ctx, '').findings).toEqual([]);
 });
 
+test('distinguishes a monthly reading, rank and two-period comparison in Spanish', () => {
+  const view: View = { widgets: [], results: {}, filters: {} };
+  add(view, 'months', 'Atenciones por mes', 0, 'Mes');
+  view.results.months.data!.labels = ['Enero', 'Febrero', 'Junio'];
+  view.results.months.data!.datasets[0].data = [25, 90, 54];
+  const context = analyze(view);
+  const ask = (text: string) => respond(text, context, '').findings[0].text;
+  expect(ask('¿Qué marcó el mes de junio?')).toBe('Junio · 54');
+  expect(ask('¿Qué se registró en febrero?')).toBe('Febrero · 90');
+  expect(ask('¿Qué mes quedó primero?')).toBe('Máximo en Febrero (90).');
+  expect(ask('¿Qué mes quedó último?')).toBe('Mínimo en Enero (25).');
+  expect(ask('Compará enero y junio')).toContain('+116 %');
+});
+
 test('protects sensitive dimension and filter labels even when aliases hide the field', () => {
   const view = referrals();
   view.aliases = { campo: 'Profesional', DNI: 'Código' };
