@@ -219,6 +219,13 @@ function staffAnswer(q: string, intent: Intent, scope: Series[]): Answer | undef
 
 export const temporalSeries = (s: Series) => s.kind === 'series' && s.points.length > 1 && /^(mes|año|per[ií]odo)$/i.test(s.dimension);
 
+function hasTimeAxis(series: Series, period: 'mes' | 'ano') {
+  const axis = normalize(series.dimension);
+  if (axis === period) return true;
+  if (period === 'ano') return series.points.every(p => /^(19|20)\d\d$/.test(p.label));
+  return series.points.every(p => months.includes(normalize(p.label)));
+}
+
 function summary(series: Series[]): Answer {
   const findings = series.map(s => {
     if (s.kind === 'counter') return finding(s, s.points[0].text);
@@ -275,8 +282,13 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (mentionedCounter && periods.length && !selected && !contains(normalize(mentionedCounter.title), 'total'))
     return answer('Ese contador no tiene un desglose por categoría en esta vista. Aplicá los filtros correspondientes.');
   const ranking = intent === 'maximo' || intent === 'minimo';
+  const period = ranking && q.match(/\b(?:que|cual (?:es|fue) el|por|entre) (mes(?:es)?|anos?)\b/)?.[1];
+  const axis = period && (period.startsWith('mes') ? 'mes' : 'ano');
   const candidates = scope.filter(s => (!(ranking || intent === 'comparar') || s.kind !== 'counter') &&
+    (!axis || hasTimeAxis(s, axis)) &&
     periods.every(period => matchesPeriod(s, period)));
+  if (axis && !candidates.length)
+    return answer('La selección actual no tiene un desglose por ' + (axis === 'mes' ? 'mes' : 'año') + '. Revisá el gráfico elegido y los filtros.');
   const asksCount = intent === 'valor' && /\b(cuantos|cuantas|cantidad)\b/.test(q);
   // A filtered year describes the entire section, not just the graph with that year on its axis.
   const subject = q.split(' ').filter(word => !context.fixedPeriods.includes(word)).join(' ');

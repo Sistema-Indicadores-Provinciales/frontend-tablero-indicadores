@@ -42,10 +42,13 @@ En el entorno de revisión de Salud, abrir la sección con un usuario ADMIN y pu
 
 | Sección | Prueba | Qué verificar |
 | --- | --- | --- |
+| Principales indicadores sanitarios | Elegir una serie anual y preguntar «¿En qué mes se tocó techo?» y «¿Cuándo se tocó techo?» | La primera consulta debe avisar que falta el desglose mensual. La segunda debe devolver el máximo anual del gráfico elegido. |
+| Principales indicadores sanitarios | Excluir un año, preguntar por el valor de ese año y limpiar el filtro | El asistente debe avisar que el período está fuera de la vista. El máximo y el mínimo pueden quedar iguales si el año excluido era intermedio. |
 | Causas de mortalidad | Elegir un año y preguntar «¿Qué distrito tuvo más defunciones?» | Debe usar el eje de distrito. Repetir con el número del año filtrado. La referencia debe llevar al mismo gráfico. |
 | Derivaciones extraprovinciales | Pulsar **% de IASEP** | Comparar con el total de derivaciones y con el subtotal con obra social. Ambas bases aparecen identificadas si se pueden comprobar. |
 | Derivaciones extraprovinciales | Preguntar «¿Qué porcentaje del total corresponde a IASEP?» | Debe mostrar solo el total como base. Repetir con el filtro de un mes. |
 | Detalle de prestaciones médicas | Pulsar **% sin cobertura** | Comprobar el cálculo con los indicadores visibles. Si falta una parte del desglose, el acceso rápido se oculta. |
+| Detalle de prestaciones médicas | Consultar enero, febrero y ambos meses juntos | Verificar cada total contra su contador y cada porcentaje contra la base de ese mismo período. El gráfico por profesional se excluye del asistente. |
 | Personal de Salud | Preguntar «¿Cuántos médicos y residentes hay?» y «Compará médicos y residentes» | La primera consulta muestra dos contadores con sus referencias. La segunda agrega la diferencia absoluta. |
 | Personal de Salud | Elegir solo MÉDICO en Categoría, consultar «¿Cuántos residentes hay?» y limpiar los filtros | El contador de residentes debe indicar cero con ese filtro y recuperar su valor original al limpiarlo. |
 | Personal de Salud | Preguntar «¿Cuántos médicos hay en el distrito IX?» | El asistente orienta a la tabla por categoría y distrito. Los contadores carecen de ese desglose y el piloto excluye las tablas. |

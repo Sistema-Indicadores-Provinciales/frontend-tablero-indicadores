@@ -147,6 +147,26 @@ test('distinguishes a monthly reading, rank and two-period comparison in Spanish
   expect(ask('Compará enero y junio')).toContain('+116 %');
 });
 
+test('an extreme must use the requested month or year, including model-classified questions', () => {
+  const view: View = { widgets: [], results: {}, filters: {} };
+  add(view, 'annual', 'Evolución anual', 0, 'AÑO');
+  view.results.annual.data!.labels = ['2023', '2024', '2025'];
+  view.results.annual.data!.datasets[0].data = [100, 120, 90];
+  const monthly = '¿En qué mes se tocó techo?';
+  const annual = '¿En qué año se tocó fondo?';
+  const missing = respond(monthly, analyze(view), '0', 'maximo');
+  expect(missing.findings).toEqual([]);
+  expect(missing.intro).toContain('por mes');
+  add(view, 'monthly', 'Evolución mensual', 0, 'MES');
+  view.results.monthly.data!.labels = ['Enero', 'Febrero'];
+  view.results.monthly.data!.datasets[0].data = [10, 12];
+  const ctx = analyze(view);
+  expect(respond(monthly, ctx, '', 'maximo').findings[0].sources).toEqual(['monthly']);
+  expect(respond(annual, ctx, '', 'minimo').findings[0].sources).toEqual(['annual']);
+  expect(respond(annual, ctx, '1', 'minimo').findings).toEqual([]);
+  expect(respond('¿Cuál fue el máximo?', ctx, '0').findings[0].sources).toEqual(['annual']);
+});
+
 test('protects sensitive dimension and filter labels even when aliases hide the field', () => {
   const view = referrals();
   view.aliases = { campo: 'Profesional', DNI: 'Código' };
