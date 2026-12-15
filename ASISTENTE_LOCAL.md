@@ -1,0 +1,45 @@
+# Piloto del asistente de secciones
+
+## Qué probar primero
+
+La rama local `feat/asistente-ia` parte de `feat/arreglo-componentes` en el frontend y de `feat/arreglo-users` en el backend. El piloto se ejecuta en el frontend. El servidor sigue resolviendo los permisos, los datos y los filtros como antes. No hay migraciones, claves nuevas ni un servicio de IA contratado.
+
+Desde la carpeta del frontend, con las dependencias del proyecto instaladas, ejecutar `npm run demo:asistente` y abrir [la demo](http://127.0.0.1:5191/dev/asistente.html). El servidor se limita a la interfaz local. Para detenerlo, usar Ctrl+C en su terminal. La demo incluye seis meses ficticios y no inicia sesión, lee planillas ni necesita MongoDB. La ruta raíz de Vite sigue siendo la aplicación habitual.
+
+1. Abrir **Consultar sección** y elegir **Resumí la sección**. Las referencias llevan a cada gráfico y cierran la conversación.
+2. Probar las consultas de la tabla sin filtros. Si hay dos series posibles, elegir una en **Consultar**.
+3. Cerrar el panel, filtrar solamente enero y volver a abrirlo. El total debe pasar de 860 a 100. La participación sin cobertura debe pasar de 41,86 % a 40 %.
+4. Repetir en modo oscuro y en vista móvil. Probar sin conexión después de cargar la demo.
+5. En un equipo institucional autorizado, probar **Usar IA instalada**. Si el modelo no está listo, las funciones estadísticas siguen disponibles. No se necesita habilitar la IA para verificar los cálculos.
+
+| Consulta de prueba | Respuesta esperada |
+| --- | --- |
+| ¿Qué mes tuvo más atenciones? | Junio, 180 |
+| ¿En qué mes se tocó techo? | Junio, 180. Se interpreta por similitud con ejemplos locales si no se activa el modelo de Chrome. |
+| ¿Qué porcentaje de las atenciones corresponde a personas sin cobertura? | 360 de 860, 41,86 % |
+| Compará enero y marzo | De 100 a 150, +50 % |
+| Compará marzo y enero | De 150 a 100, −33,33 % |
+| ¿Cuántas atenciones hubo en diciembre? | Indicar que no figura en la vista |
+| ¿Qué mes tuvo más atenciones sin cobertura? | Evitar cruzar dos desgloses sin información conjunta |
+
+## Diseño y límites
+
+El motor reconoce expresiones directas y cuenta con un clasificador de vecinos cercanos integrado en la aplicación. Compara grupos de tres caracteres con ejemplos ficticios en castellano. Si hay poca similitud o dos intenciones compiten, pide aclaración. No aprende de las preguntas de los usuarios. El modelo opcional de Chrome, si se activa, se consulta antes de recurrir al clasificador para las frases que las reglas directas no resuelven.
+
+- **Vista autorizada.** En la aplicación real, el botón está limitado al entorno de desarrollo, direcciones de loopback, usuarios ADMIN y secciones guardadas del generador con resultados cargados. El control de interfaz es una restricción del piloto. Los permisos de lectura siguen dependiendo de Analytics. El código de desarrollo queda fuera de la compilación de producción. La demo solo contiene datos de ejemplo.
+- **Insumos.** El asistente lee el resultado de la sección ya disponible en React. No vuelve a consultar la fuente. Usa indicadores numéricos y series de barras, líneas, áreas, tortas y anillos. Excluye tablas, mapas, texto libre de indicadores, errores, gráficos con filtros ignorados y series sin datos, salvo ceros definidos explícitamente. Las etiquetas de algunas columnas potencialmente personales se omiten por nombre. Esta heurística no garantiza anonimización.
+- **Cálculos.** El código compara dos etiquetas de una serie en el orden consultado. Muestra variación relativa cuando la base es positiva y la serie no expresa porcentajes. Un máximo corresponde a las categorías visibles y puede incluir «Otros». Los empates se indican. La participación se calcula sobre las porciones de una torta o sobre un grupo explícito de indicadores de Salud cuyo desglose coincide con el total. Si el total es cero o faltan partes, no calcula esa proporción.
+- **Preguntas.** El modo estadístico reconoce un conjunto acotado de preguntas en castellano. Cada consulta es independiente. El resumen se construye con plantillas y muestra las fuentes utilizadas. Ante preguntas ambiguas puede requerir elegir un gráfico. El prototipo no evalúa causas, predice, consulta otras secciones ni puede reconstruir cruces a partir de totales separados. Una interpretación equivocada sigue siendo posible. Verificar la fuente antes de usar un resultado en un informe.
+- **Modelo opcional.** El usuario activa la [Prompt API local de Chrome](https://developer.chrome.com/docs/ai/prompt-api) por conversación. Se comprueba disponibilidad en español y solo se crea una sesión si la respuesta es `available`. No se incluye un modelo en el repositorio ni se programa una descarga. Para preguntas no reconocidas se pasa únicamente la pregunta al modelo local. Solo se acepta una intención de una lista cerrada. Las cifras y la redacción final se producen en código. Cada sesión del modelo se destruye al terminar. Si el equipo no tiene el modelo se usa el motor estadístico. No hay alternativa en la nube.
+- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. No se agregan registros de preguntas, almacenamiento persistente, exportaciones ni llamadas de red del chat. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
+
+## Validación y pasos para un despliegue futuro
+
+| Etapa | Alcance y condición para avanzar |
+| --- | --- |
+| 1. Demo local | Comprobar cifras, filtros, fuentes, estados incompletos y funcionamiento offline con datos ficticios. Ejecutar `npm run test:browser -- assistant.spec.ts`, `npm run test:browser` y `npm run build`. |
+| 2. Prueba interna | Verificar el modelo local real en un equipo compatible y administrado. Usar una base separada con información de prueba autorizada. Comparar resultados por sección con los gráficos y registrar los casos no resueltos sin guardar consultas reales. |
+| 3. Revisión de confidencialidad | Acordar con responsables qué secciones, dimensiones y niveles de agregación pueden habilitarse. Reemplazar la heurística por una lista explícita permitida, probar sesiones vencidas y revisar tráfico y políticas del navegador. Evaluar aislamiento adicional respecto de scripts de terceros. |
+| 4. Decisión de publicación | Requiere aprobación expresa. Mantener apagado por defecto, definir el grupo piloto, validar roles y revocaciones y preparar desactivación inmediata. No habilitar la demo ni el servidor de desarrollo en la red institucional. |
+
+Los casos de navegador usan datos sintéticos y simulan disponibilidad y respuestas del modelo. Un resultado verde de esas pruebas no acredita que un dispositivo tenga instalado el modelo ni que el uso institucional esté aprobado.

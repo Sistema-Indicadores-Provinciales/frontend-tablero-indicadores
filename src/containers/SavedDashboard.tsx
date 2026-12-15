@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AuthContext } from 'contexts/AuthContext';
 import { Link } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { isAxiosError } from 'axios';
@@ -13,6 +14,9 @@ import './chart-generator.css';
 
 type Props = { workspaceId: string; title: string; dashboardName?: string; dashboardPath?: string };
 type RequestFilters = Record<string, string[] | { exclude: string[] }>;
+
+const Assistant = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ? lazy(() => import('components/assistant/SectionAssistant')) : null;
 
 export default function SavedDashboard(props: Props) { return <SectionDashboard key={props.workspaceId} {...props} />; }
 
@@ -31,6 +35,7 @@ function catalogFrom(options: FilterOptions): FilterOptions {
 
 function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: Props) {
   const { changeNavTitle } = useContext(NavbarContext);
+  const { authUser, profileType, sessionExpired } = useContext(AuthContext);
   const [workspace, setWorkspace] = useState<WorkspaceView | null>(null);
   const [results, setResults] = useState<Record<string, SectionWidgetRender>>({});
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({});
@@ -153,5 +158,10 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       <p className="generator-hint">Si la hoja necesita autorización, administrá tu <button type="button" onClick={() => openGoogleAccount(true)}>Cuenta de Google</button> desde el menú del usuario.</p>}
     {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
     <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />
+    {Assistant && profileType === 'ADMIN' && !sessionExpired && !busy && !error && widgets.length > 0 && Object.keys(results).length > 0 &&
+      <Suspense fallback={null}>
+        <Assistant key={JSON.stringify([authUser?._id, connectionVersion, filterSignature, requestVersion.current])}
+          title={title} widgets={widgets} results={results} filters={activeFilters} aliases={workspace?.column_aliases} />
+      </Suspense>}
   </main>;
 }
