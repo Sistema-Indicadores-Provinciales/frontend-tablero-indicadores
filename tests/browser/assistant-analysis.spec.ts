@@ -27,6 +27,55 @@ function referrals(): View {
   return view;
 }
 
+function staff(): View {
+  const view: View = { widgets: [], results: {}, filters: {} };
+  add(view, 'personal-total', 'Planta de personal', 83);
+  add(view, 'personal-real', 'Planta de personal real', 79);
+  add(view, 'personal-medicos', 'Médicos', 32);
+  add(view, 'personal-residentes', 'Residentes', 8);
+  add(view, 'personal-efectores', 'Personal por oficina o efector', 41, 'Oficina / Efector');
+  return view;
+}
+
+test('staff queries identify each counter separately and compare the two requested values', () => {
+  const ctx = analyze(staff());
+  const ask = (text: string) => respond(text, ctx, '').findings;
+  expect(ask('¿Cuál es el total del personal?')).toEqual([{ text: '83', sources: ['personal-total'] }]);
+  expect(ask('¿Cuál es el total?')[0].text).toBe('83');
+  expect(ask('¿Cuál es la planta real?')).toEqual([{ text: '79', sources: ['personal-real'] }]);
+  expect(ask('¿Qué cantidad de médicos hay?')[0].text).toBe('32');
+  expect(ask('Resumen de residentes')).toEqual([{ text: '8', sources: ['personal-residentes'] }]);
+  expect(ask('¿Cuál es el total de médicos en la planta de personal?')[0].text).toBe('32');
+  expect(ask('¿Cuántos médicos y residentes hay?')).toEqual([
+    { text: '32', sources: ['personal-medicos'] }, { text: '8', sources: ['personal-residentes'] },
+  ]);
+  expect(ask('Compará médicos y residentes')[2]).toEqual({
+    text: 'Diferencia absoluta de 24.', sources: ['personal-medicos', 'personal-residentes'],
+  });
+  expect(ask('Diferencia entre planta real y total')[2].text).toBe('Diferencia absoluta de 4.');
+  expect(ask('¿Qué efector tiene más personal?')[0].sources).toEqual(['personal-efectores']);
+});
+
+test('does not present the whole staff as a subgroup or reveal individual information', () => {
+  const view = staff();
+  const ctx = analyze(view);
+  for (const question of [
+    '¿Cuántos médicos hay en el distrito IX?', '¿Cuántos residentes hay en el Hospital Sur?',
+    '¿Cuántos médicos hay en planta real?', '¿Qué porcentaje del personal son médicos?',
+    '¿Cuántos residentes hay en enero?', 'Dame el DNI de los médicos', 'Resumen con apellidos',
+    'Resumí los médicos del distrito IX', 'Resumí los residentes del Hospital Sur',
+  ]) expect(respond(question, ctx, '').findings, question).toEqual([]);
+  expect(respond('¿Cuántos médicos hay?', ctx, '3').findings).toEqual([]);
+  expect(respond('¿Cuántos hay en el distrito IX?', ctx, '2').findings).toEqual([]);
+  view.results['personal-residentes'] = { error: 'No disponible' };
+  expect(respond('Compará médicos y residentes', analyze(view), '').findings).toEqual([]);
+  view.results['personal-residentes'] = { data: { ...view.results['personal-total'].data!,
+    filtered_rows: 0, datasets: [] } };
+  view.widgets[3].config.indicator_empty = 'zero';
+  view.filters['Categoría'] = { mode: 'include', values: ['MÉDICO'] };
+  expect(respond('¿Cuántos residentes hay?', analyze(view), '').findings[0].text).toBe('0');
+});
+
 test('explains both valid bases and respects an explicit coverage group', () => {
   const ctx = analyze(referrals());
   const ask = (q: string) => respond(q, ctx, '').findings;

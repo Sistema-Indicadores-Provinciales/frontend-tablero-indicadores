@@ -175,6 +175,44 @@ function score(q: string, s: Series) {
   return exact + dimension + labels + q.split(' ').filter(w => !stop.has(w) && words.has(w)).length;
 }
 
+// These cards have different counting rules. A subgroup is never the whole staff.
+const staffCounters = ['personal-total', 'personal-real', 'personal-medicos', 'personal-residentes'];
+const staffWords = new Set(('que cual cuales es son hay cuantos cuantas cuanto cuanta cantidad numero total valor de del en la el los las ' +
+  'personas personal planta real salud medicos residentes trabajan tenemos y vs versus con compara comparar diferencia entre ' +
+  'decime dame mostra mostrame por favor resumen resumi').split(' '));
+
+function staffAnswer(q: string, intent: Intent, scope: Series[]): Answer | undefined {
+  const counters = scope.filter(s => s.kind === 'counter' && staffCounters.includes(s.id));
+  if (!counters.length) return;
+  const medical = contains(q, 'medicos');
+  const residents = contains(q, 'residentes');
+  const real = contains(q, 'real');
+  const staff = /\b(planta|personal|personas)\b/.test(q) || /^(?:cual es el )?total$/.test(q);
+  if (!medical && !residents && !staff) return;
+  if (intent === 'resumen' && !medical && !residents && !real) return;
+  if (!medical && !residents && (intent === 'maximo' || intent === 'minimo')) return;
+  const unsupported = answer('Los contadores solo reflejan los filtros activos. Para consultar un grupo, aplicá primero un filtro disponible en la sección.');
+  if (q.split(' ').some(word => !staffWords.has(word))) return unsupported;
+  if ((medical || residents) && real) return unsupported;
+  const ids: string[] = [];
+  if (medical) ids.push('personal-medicos');
+  if (residents) ids.push('personal-residentes');
+  if (!ids.length) {
+    if (!real || contains(q, 'total')) ids.push('personal-total');
+    if (real) ids.push('personal-real');
+  }
+  const cards = counters.filter(s => ids.includes(s.id));
+  if (cards.length !== ids.length) return answer('Falta un indicador para esa consulta. Revisá los filtros o elegí «Toda la sección».');
+  if (intent === 'comparar' && cards.length !== 2) return answer('Indicá los dos contadores que querés comparar.');
+  if (!['valor', 'comparar', 'resumen', 'desconocido'].includes(intent)) return unsupported;
+  const findings = cards.map(s => finding(s, s.points[0].text));
+  if (intent === 'comparar') {
+    const difference = Math.abs(cards[0].points[0].value - cards[1].points[0].value);
+    findings.push({ text: 'Diferencia absoluta de ' + number(difference) + '.', sources: cards.map(s => s.id) });
+  }
+  return answer(cards.length === 1 ? 'Valor del indicador' : 'Valores por indicador', findings);
+}
+
 export const temporalSeries = (s: Series) => s.kind === 'series' && s.points.length > 1 && /^(mes|año|per[ií]odo)$/i.test(s.dimension);
 
 function summary(series: Series[]): Answer {
@@ -188,7 +226,7 @@ function summary(series: Series[]): Answer {
   if (findings.length <= 3) return result;
   // Give the total and trend priority, then cover different charts before repeating one.
   const priority = [
-    series.find(s => s.kind === 'counter' && contains(normalize(s.title), 'total')),
+    series.find(s => s.kind === 'counter' && (s.id === 'personal-total' || contains(normalize(s.title), 'total'))),
     series.find(temporalSeries),
     series.find(s => s.kind !== 'counter' && !temporalSeries(s) && s.points.length > 1),
     ...series,
@@ -207,15 +245,21 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   const all = context.series;
   const scope = selected ? all.filter((_, index) => String(index) === selected) : all;
   if (!scope.length) return answer('No hay resultados numéricos compatibles con los filtros actuales.');
+  if (/\b(dni|cuil|documentos?|legajos?|domicilios?|telefonos?|correos?|emails?|apellidos?)\b/.test(q))
+    return answer('Solo puedo consultar datos agrupados. No muestro identificadores ni datos de contacto.');
   if (/\b(por que|causa de que|motivo de que|predecir|pronostico|prediccion|futuro|proximo|anterior|ayer|hoy|manana)\b/.test(q))
     return answer('Solo puedo describir los valores visibles. Para comparar períodos, indicá dos etiquetas que aparezcan en el mismo gráfico.');
   const periods = q.split(' ').filter(w => (months.includes(w) || /^(19|20)\d\d$/.test(w)) && !context.fixedPeriods.includes(w));
   const matchesPeriod = (s: Series, period: string) => s.points.some(p => contains(normalize(p.label), period));
   if (periods.some(period => !scope.some(s => matchesPeriod(s, period))))
     return answer('Ese período no está entre las categorías visibles. Ajustá los filtros de la sección y volvé a consultar.');
-  if (intent === 'resumen' && !periods.length) return summary(scope);
+  if (/\bdistritos?\b/.test(q) && all.some(s => staffCounters.includes(s.id)))
+    return answer('Los contadores reflejan los filtros activos de la sección. Para ver el desglose por distrito, consultá la tabla «Personal por categoría y distrito».');
   if (periods.length && intent !== 'comparar' && intent !== 'valor')
     return answer('Para limitar el análisis a ese período, aplicá el filtro de la sección.');
+  const staff = staffAnswer(q, intent, scope);
+  if (staff) return staff;
+  if (intent === 'resumen') return summary(scope);
   const mentionedCounter = all.find(s => s.kind === 'counter' && contains(q, normalize(s.title)));
   const specific = Object.entries(coverageCodes).filter(([, phrase]) => contains(q, phrase));
   if (!selected && specific.length && all.some(s => s.id === 'extra-total')) {

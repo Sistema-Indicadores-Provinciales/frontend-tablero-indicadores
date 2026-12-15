@@ -32,6 +32,9 @@ En el entorno de revisión de Salud, abrir la sección con un usuario ADMIN y pu
 | Derivaciones extraprovinciales | Pulsar **% de IASEP** | Comparar con el total de derivaciones y con el subtotal con obra social. Ambas bases aparecen identificadas si se pueden comprobar. |
 | Derivaciones extraprovinciales | Preguntar «¿Qué porcentaje del total corresponde a IASEP?» | Debe mostrar solo el total como base. Repetir con el filtro de un mes. |
 | Detalle de prestaciones médicas | Pulsar **% sin cobertura** | Comprobar el cálculo con los indicadores visibles. Si falta una parte del desglose, el acceso rápido se oculta. |
+| Personal de Salud | Preguntar «¿Cuántos médicos y residentes hay?» y «Compará médicos y residentes» | La primera consulta muestra dos contadores con sus referencias. La segunda agrega la diferencia absoluta. |
+| Personal de Salud | Elegir solo MÉDICO en Categoría, consultar «¿Cuántos residentes hay?» y limpiar los filtros | El contador de residentes debe indicar cero con ese filtro y recuperar su valor original al limpiarlo. |
+| Personal de Salud | Preguntar «¿Cuántos médicos hay en el distrito IX?» | El asistente orienta a la tabla por categoría y distrito. Los contadores carecen de ese desglose y el piloto excluye las tablas. |
 
 Los porcentajes de contadores se habilitan para desgloses conocidos de prestaciones, derivaciones, camas, mortalidad extendida y tuberculosis. Se verifican las sumas de cada nivel utilizado. Si el denominador es cero, faltan categorías o las sumas difieren, el asistente evita calcular esa participación. Las preguntas sobre cobertura y período requieren un filtro aplicado cuando el gráfico carece de ese cruce.
 
