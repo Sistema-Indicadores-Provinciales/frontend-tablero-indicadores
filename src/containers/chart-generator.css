@@ -29,6 +29,7 @@
 .generator .generator-primary:hover:not(:disabled) { background: var(--app-primary-hover); color: var(--app-on-primary); }
 .generator-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; padding: 28px; border-radius: 12px; background: var(--app-header-background); color: var(--app-on-header); }
 .generator-hero h1 { margin: 8px 0; overflow-wrap: anywhere; }
+.saved-dashboard .generator-hero h1 { text-transform: uppercase; }
 .generator-hero p { margin: 0; color: var(--app-header-text); }
 .generator-eyebrow { font-size: 11px; letter-spacing: 1.7px; font-weight: 600; }
 .generator-library { border-left: 4px solid var(--app-secondary); }
