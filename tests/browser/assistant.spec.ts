@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const demo = '/dev/asistente.html';
+const overview = 'Dame una mirada general de los indicadores';
 const launch = (page: Page) => page.getByRole('button', { name: 'Consultar sección', exact: true });
 const close = (page: Page) => page.getByRole('button', { name: 'Cerrar y borrar la conversación' }).click();
 const answer = (page: Page) => page.getByRole('log').getByRole('article').last();
@@ -10,6 +11,24 @@ async function ask(page: Page, text: string) {
   await box.press('Enter');
   await expect(answer(page)).toContainText(text);
 }
+
+test('an overview covers the entire section without selecting a chart or connecting a model', async ({ page, context }) => {
+  await page.goto(demo);
+  await launch(page).click();
+  await expect(page.getByRole('dialog').getByRole('combobox')).toHaveValue('');
+  const requests: string[] = [];
+  page.on('request', req => requests.push(req.url()));
+  await context.setOffline(true);
+  try {
+    await ask(page, overview);
+    await expect(answer(page)).toContainText('Resumen de los resultados visibles');
+    await expect(answer(page)).toContainText(/Total de atenciones\s*860/);
+    await expect(answer(page)).toContainText('Junio (180)');
+    await expect(answer(page)).toContainText('Enero (100)');
+    await expect(answer(page).getByRole('button')).toHaveCount(3);
+    expect(requests).toEqual([]);
+  } finally { await context.setOffline(false); }
+});
 
 test('answers with no network, cites visible widgets, forgets questions on close and follows filters', async ({ page, context }) => {
   await page.goto(demo);
@@ -79,6 +98,8 @@ test('narrow dark layout, no model download and fallback without AI', async ({ p
   await page.getByRole('button', { name: 'Usar Chrome' }).click();
   await expect(page.getByText('Solo clasificador integrado')).toBeVisible();
   await expect(page).not.toHaveTitle('Unexpected download');
+  await ask(page, overview);
+  await expect(answer(page)).toContainText(/Total de atenciones\s*860/);
   await ask(page, '¿En qué mes se tocó techo?');
   await expect(answer(page)).toContainText('Junio (180)');
   await expect(answer(page)).toContainText('similitud con ejemplos locales');
@@ -277,7 +298,11 @@ if (process.env.RUN_LOCAL_OLLAMA === '1') {
     });
     await page.getByRole('button', { name: 'Activar Ollama' }).click();
     await expect(page.getByText('Ollama local · EmbeddingGemma')).toBeVisible({ timeout: 22000 });
-    const question = 'Dame una mirada general de los indicadores';
+    await ask(page, overview);
+    await expect(answer(page)).toContainText('Resumen de los resultados visibles');
+    await expect(answer(page)).toContainText('100');
+    expect(inputs).toHaveLength(1);
+    const question = 'Explicame este tablero';
     await ask(page, question);
     await expect(answer(page)).toContainText('Interpretado por Ollama local');
     await expect(answer(page)).toContainText('Total de atenciones');

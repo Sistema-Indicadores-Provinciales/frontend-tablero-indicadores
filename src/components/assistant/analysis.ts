@@ -81,6 +81,7 @@ export function analyze(view: View) {
 
 export function interpret(q: string): Intent {
   const text = normalize(q);
+  if (/\b(mirada|vista|vision|perspectiva|lectura|balance) (general|global|de conjunto)\b/.test(text)) return 'resumen';
   if (/\b(resum\w*|informe|sintesis|panorama|resena|destacados|principales indicadores|que se destaca|como estamos)\b/.test(text)) return 'resumen';
   if (/\b(compara\w*|diferencia\w*|versus|vs|frente a|contra|cambio|aumento|disminuyo|evolucion\w*|variacion|crecio|tendencia)\b/.test(text)) return 'comparar';
   if (/[%]|\b(porcentaje\w*|proporcion|participacion|representa\w*|por ciento|parte del total|pesa en el total)\b/.test(text)) return 'porcentaje';

@@ -37,6 +37,15 @@ function staff(): View {
   return view;
 }
 
+test('overview expressions follow the current scope and general alone is not a summary', () => {
+  const ctx = analyze(staff());
+  for (const q of ['Quiero una visión global', '¿Me das una vista de conjunto?', 'Una mirada general']) {
+    expect(respond(q, ctx, '')).toEqual(respond('Resumí la sección', ctx, ''));
+    expect(respond(q, ctx, '1')).toEqual(respond('Resumí este gráfico', ctx, '1'));
+  }
+  expect(respond('¿Cuál fue el máximo de mortalidad general?', ctx, '').intro).not.toContain('Resumen');
+});
+
 test('staff queries identify each counter separately and compare the two requested values', () => {
   const ctx = analyze(staff());
   const ask = (text: string) => respond(text, ctx, '').findings;

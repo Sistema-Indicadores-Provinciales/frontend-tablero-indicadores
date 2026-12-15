@@ -14,6 +14,7 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 
 | Consulta de prueba | Respuesta esperada |
 | --- | --- |
+| Dame una mirada general de los indicadores | Resumen de toda la sección con 860 atenciones, aun con el cálculo local y sin activar modelos |
 | ¿Qué mes tuvo más atenciones? | Junio, 180 |
 | ¿En qué mes se tocó techo? | Junio, 180. Con Ollama activo, la respuesta debe indicar que se interpretó con EmbeddingGemma. |
 | ¿Qué porcentaje de las atenciones corresponde a personas sin cobertura? | 360 de 860, 41,86 % |
@@ -26,7 +27,7 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 
 1. En la carpeta `sistema`, abrir una terminal de PowerShell y ejecutar `.\Iniciar-Ollama-Local.ps1` si el servicio todavía no está iniciado. Dejarla abierta. La copia portátil, el script y los pesos están fuera de los repositorios. El script no instala programas ni descarga modelos.
 2. En otra terminal del frontend ejecutar `npm run demo:asistente` y abrir [la demo con datos ficticios](http://127.0.0.1:5191/dev/asistente.html). Elegir **Consultar sección** y **Activar Ollama**. Esperar a que se lea **Ollama local · EmbeddingGemma**.
-3. Escribir «Dame una mirada general de los indicadores» y luego «¿Cómo quedó enero respecto de marzo?». Sin filtros deben aparecer el total de 860 y la comparación de 100 a 150, con un aumento del 50 %. Las consultas directas y los botones rápidos se resuelven sin usar el modelo.
+3. Escribir «Explicame este tablero» y luego «¿Cómo quedó enero respecto de marzo?». Sin filtros deben aparecer el total de 860 y la comparación de 100 a 150, con un aumento del 50 %. Las consultas directas, como «Dame una mirada general de los indicadores», y los botones rápidos se resuelven sin usar el modelo.
 4. **Desactivar IA** vuelve al cálculo integrado. Cerrar el panel descarta las preguntas y la activación. La aplicación no reconecta el modelo por su cuenta.
 
 El piloto usa [EmbeddingGemma de 300 millones de parámetros](https://ollama.com/library/embeddinggemma:300m-qat-q4_0) cuantizado, de unos 239 MB, en CPU. La instalación inicial requiere obtener Ollama y los archivos del modelo. Para reproducir la prueba en otro equipo se necesita una copia autorizada de Ollama con `/api/status`, el mismo modelo y una instancia dedicada con `OLLAMA_HOST=127.0.0.1:11439` y `OLLAMA_NO_CLOUD=1`. En revisión se probó la versión 0.40.22. El modelo y la versión del manifiesto se fijan en `src/components/assistant/ollama.ts`.
