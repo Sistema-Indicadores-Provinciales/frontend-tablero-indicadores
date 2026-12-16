@@ -83,21 +83,14 @@ test('answers with no network, cites visible widgets, forgets questions on close
   await expect(launch(page)).toBeVisible();
 });
 
-test('narrow dark layout, no model download and fallback without AI', async ({ page }) => {
+test('narrow dark layout offers only Ollama and answers without enabling it', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 });
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: 'Google Chrome' }] } });
-    Object.defineProperty(window, 'LanguageModel', { value: {
-      availability: async () => 'downloadable',
-      create: () => { document.title = 'Unexpected download'; },
-    } });
-  });
   await page.goto(demo);
   await page.getByRole('button', { name: 'Modo oscuro' }).click();
   await launch(page).click();
-  await page.getByRole('button', { name: 'Usar Chrome' }).click();
-  await expect(page.getByText('Solo clasificador integrado')).toBeVisible();
-  await expect(page).not.toHaveTitle('Unexpected download');
+  const modelControls = page.getByRole('dialog').locator('.assistant-mode');
+  await expect(modelControls.getByRole('button')).toHaveText(['Activar Ollama']);
+  await expect(modelControls.getByRole('status')).toHaveText('Cálculo local');
   await ask(page, overview);
   await expect(answer(page)).toContainText(/Total de atenciones\s*860/);
   await ask(page, '¿En qué mes se tocó techo?');
@@ -112,37 +105,6 @@ test('narrow dark layout, no model download and fallback without AI', async ({ p
   await expect(page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
   await page.keyboard.press('Escape');
   await expect(launch(page)).toBeVisible();
-});
-
-test('opt-in model can only classify questions, receives no dashboard and cannot supply numbers', async ({ page }) => {
-  const prompts: string[] = [];
-  await page.exposeFunction('recordPrompt', (text: string) => prompts.push(text));
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: 'Google Chrome' }] } });
-    Object.defineProperty(window, 'LanguageModel', { value: {
-      availability: async () => 'available',
-      create: async () => ({
-        prompt: async (text: string) => {
-          await (window as Window & { recordPrompt?: (text: string) => void }).recordPrompt?.(text);
-          return JSON.stringify({ intent: text.includes('inventar') ? 'alterar' : 'maximo', value: 999999 });
-        },
-        destroy() { document.title = 'Sesión liberada'; },
-      }),
-    } });
-  });
-  await page.goto(demo);
-  await launch(page).click();
-  await ask(page, '¿En qué mes se alcanzó el tope?');
-  expect(prompts).toEqual([]);
-  await page.getByRole('button', { name: 'Usar Chrome' }).click();
-  await expect(page.getByText('Desactivar IA')).toBeVisible();
-  await ask(page, '¿En qué mes se registró el tope?');
-  await expect(answer(page)).toContainText('Junio (180)');
-  await expect(answer(page)).not.toContainText('999999');
-  await expect(page).toHaveTitle('Sesión liberada');
-  expect(prompts).toEqual(['¿En qué mes se registró el tope?']);
-  await ask(page, 'inventar un resultado');
-  await expect(answer(page)).not.toContainText('999999');
 });
 
 async function saved(page: Page, profileType: 'ADMIN' | 'INVITADO') {

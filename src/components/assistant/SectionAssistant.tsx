@@ -6,7 +6,6 @@ import Insights from '@mui/icons-material/InsightsRounded';
 import Shield from '@mui/icons-material/ShieldOutlined';
 import Arrow from '@mui/icons-material/ArrowOutwardRounded';
 import { analyze, interpret, respond, sensitiveQuestion, temporalSeries, type Answer, type View } from './analysis';
-import { available, classify } from './localModel';
 import { connectOllama, type LocalClassifier } from './ollama';
 import { classifyExamples } from './examples';
 import './assistant.css';
@@ -32,7 +31,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   const [history, setHistory] = useState<Exchange[]>([]);
   const [pending, setPending] = useState(false);
   const [selected, setSelected] = useState('');
-  const [mode, setMode] = useState<'basic' | 'chrome' | 'ollama'>('basic');
+  const [mode, setMode] = useState<'basic' | 'ollama'>('basic');
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState('');
   const model = useRef<LocalClassifier | null>(null);
@@ -78,25 +77,21 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
     setNotice(message);
   }
 
-  async function activate(provider: 'chrome' | 'ollama') {
+  async function activateOllama() {
     const controller = new AbortController();
     active.current = controller;
     setNotice('');
     setChecking(true);
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
-      const classifier = provider === 'ollama' ? await connectOllama(signal) : await available() ? classify : null;
+      const classifier = await connectOllama(signal);
       if (controller.signal.aborted) return;
-      if (!classifier) {
-        disableModel('Solo clasificador integrado');
-        return;
-      }
       model.current = classifier;
-      setMode(provider);
+      setMode('ollama');
     } catch {
-      if (!controller.signal.aborted) disableModel(provider === 'ollama'
-        ? 'No se pudo verificar Ollama local. Revisá que esté iniciado con la nube desactivada y el modelo instalado.'
-        : 'El modelo de Chrome no está disponible. Sigue disponible el cálculo local.');
+      if (!controller.signal.aborted) {
+        disableModel('No se pudo verificar Ollama local. Revisá que esté iniciado con la nube desactivada y el modelo instalado.');
+      }
     } finally {
       if (!controller.signal.aborted) setChecking(false);
     }
@@ -120,8 +115,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
       } catch { disableModel('Se perdió la conexión con el modelo. Sigue disponible el cálculo local.'); }
       if (controller.signal.aborted) return;
       setPending(false);
-      if (inferred !== 'desconocido') method = mode === 'ollama'
-        ? 'Interpretado por Ollama local · EmbeddingGemma' : 'Interpretado por el modelo local de Chrome';
+      if (inferred !== 'desconocido') method = 'Interpretado por Ollama local · EmbeddingGemma';
     }
     if (!sensitive && inferred === 'desconocido') {
       inferred = classifyExamples(text);
@@ -202,11 +196,10 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
           </form>
         </>}
         <div className="assistant-mode"><span role="status"><Shield sx={{ fontSize: 15 }} />{checking ? 'Comprobando…'
-          : mode === 'ollama' ? 'Ollama local · EmbeddingGemma' : mode === 'chrome' ? 'IA local de Chrome' : 'Cálculo local'}</span>
-          {mode === 'basic' ? <>
-            <button type="button" disabled={busy} onClick={() => activate('ollama')}>Activar Ollama</button>
-            <button type="button" disabled={busy} onClick={() => activate('chrome')}>Usar Chrome</button>
-          </> : <button type="button" disabled={busy} onClick={() => disableModel()}>Desactivar IA</button>}
+          : mode === 'ollama' ? 'Ollama local · EmbeddingGemma' : 'Cálculo local'}</span>
+          {mode === 'basic'
+            ? <button type="button" disabled={busy} onClick={activateOllama}>Activar Ollama</button>
+            : <button type="button" disabled={busy} onClick={() => disableModel()}>Desactivar IA</button>}
         </div>
         {notice && <div className="assistant-note" role="status">{notice}</div>}
       </footer>
