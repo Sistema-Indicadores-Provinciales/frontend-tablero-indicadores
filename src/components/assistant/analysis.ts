@@ -1,6 +1,9 @@
 import type { ColumnAliases, SectionFilters, SectionWidgetRender, Widget } from 'types/Generator';
 import { chartNumberText, indicatorText, seriesNumberText } from '../../utils/chartNumbers';
 import { columnLabel } from '../../utils/generatorConfig';
+import { groupedResults, indicatorNote, professionalSummary } from './aggregateViews';
+import { normalize, privateField, sensitiveQuestion } from './privacy';
+export { sensitiveQuestion } from './privacy';
 
 export interface View {
   widgets: Widget[];
@@ -8,9 +11,10 @@ export interface View {
   filters: SectionFilters;
   aliases?: ColumnAliases;
 }
-type Point = { label: string; value: number; text: string };
-type Series = {
-  id: string; title: string; dimension: string; points: Point[]; kind: 'counter' | 'pie' | 'series'; seriesName?: string;
+export type Point = { label: string; value: number; text: string; parts?: string[] };
+export type Series = {
+  id: string; title: string; dimension: string; points: Point[]; kind: 'counter' | 'pie' | 'series' | 'detail' | 'note'; seriesName?: string;
+  description?: string;
   incomplete: boolean; percent: boolean;
 };
 export type Finding = { text: string; sources: string[] };
@@ -19,17 +23,10 @@ export const intents = ['resumen', 'maximo', 'minimo', 'comparar', 'porcentaje',
 export type Intent = typeof intents[number];
 
 const number = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
-const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .replace(/[^a-z0-9%]+/g, ' ').trim();
 const contains = (q: string, phrase: string) => !!phrase && (' ' + q + ' ').includes(' ' + phrase + ' ');
 const answer = (intro: string, findings: Finding[] = []): Answer => ({ intro, findings });
 const finding = (s: Series, text: string): Finding => ({ text: s.seriesName ? s.seriesName + ' · ' + text : text, sources: [s.id] });
 const months = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
-const personal = (field: string) => /\b(dni|cuil|correo|email|pacientes?|profesional(?:es)?|medicos?|apellidos?|telefonos?|documentos?|legajos?|nombres?|domicilio)\b/.test(normalize(field));
-const privateField = (key: string, aliases?: ColumnAliases) => personal(key) || personal(columnLabel(key, aliases));
-export const sensitiveQuestion = (text: string) =>
-  /\b(dni|cuil|cuit|documentos?|legajos?|domicilios?|telefonos?|correos?|emails?|apellidos?|contrasenas?|nombres? de (los |las )?(pacientes?|medicos?|profesionales?))\b/.test(normalize(text)) ||
-  /@|https?:\/\/|(?:\d[ .-]?){7}/i.test(text);
 
 // Only displayed aggregates. Never pass the workspace, rows, map points or credentials to a model.
 function extract(widget: Widget, view: View): Series[] {
@@ -37,13 +34,17 @@ function extract(widget: Widget, view: View): Series[] {
   const result = view.results[id];
   const data = result?.data;
   const kind = config.chart_type;
-  if (!data || result.error || data.ignored_filters?.length || !data.filtered_rows && !(kind === 'indicator' && config.indicator_empty === 'zero')) return [];
+  if (!data || result.error || data.ignored_filters?.length) return [];
   if (kind === 'indicator') {
+    if (!data.filtered_rows && config.indicator_empty !== 'zero') return indicatorNote(widget, data, view);
     const value = data.datasets[0]?.data[0] ?? (config.indicator_empty === 'zero' ? 0 : null);
-    if (config.indicator_text_column || value == null || !Number.isFinite(value)) return [];
+    if (config.indicator_text_column || value == null || !Number.isFinite(value)) return indicatorNote(widget, data, view);
     const text = indicatorText(value, config);
     return [{ id, title, kind: 'counter', dimension: '', points: [{ label: title, value, text }], percent: text.includes('%'), incomplete: false }];
   }
+  if (!data.filtered_rows) return [];
+  if (kind === 'table' || kind === 'map') return groupedResults(widget, data, view.aliases);
+  if (id === 'pdet-profesionales') return professionalSummary(widget, data);
   if (!['bar', 'horizontal', 'line', 'area', 'pie', 'donut', 'stacked'].includes(kind)) return [];
   // Avoid repeating potentially identifying labels, even in a local summary.
   if ([config.x_col, config.group_col].some(col => col && privateField(col, view.aliases))) return [];
@@ -83,10 +84,12 @@ export function interpret(q: string): Intent {
   const text = normalize(q);
   if (/\b(mirada|vista|vision|perspectiva|lectura|balance) (general|global|de conjunto)\b/.test(text)) return 'resumen';
   if (/\b(resum\w*|informe|sintesis|panorama|resena|destacados|principales indicadores|que se destaca|como estamos)\b/.test(text)) return 'resumen';
+  if (/\b(por que no (aparece|veo|sale|hay|se muestra)|sin datos|que filtro falta)\b/.test(text)) return 'valor';
   if (/\b(compara\w*|diferencia\w*|versus|vs|frente a|contra|cambio|aumento|disminuyo|evolucion\w*|variacion|crecio|tendencia)\b/.test(text)) return 'comparar';
   if (/[%]|\b(porcentaje\w*|proporcion|participacion|representa\w*|por ciento|parte del total|pesa en el total)\b/.test(text)) return 'porcentaje';
   if (/\b(maxim[oa]s?|mayor\w*|mas|alto|alta|pico|lider\w*|superior|quedo (?:en (?:el )?primer lugar|primer[oa]))\b/.test(text)) return 'maximo';
   if (/\b(minim[oa]s?|menor\w*|menos|bajo|baja|inferior|quedo (?:en (?:el )?ultimo lugar|ultim[oa]))\b/.test(text)) return 'minimo';
+  if (/\b(positividad|barrios trabajados|que barrios|cual es la cobertura|cual es la poblacion|por profesional)\b/.test(text)) return 'valor';
   if (/\b(total\w*|cuant\w*|valor\w*|cantidad\w*|cifra\w*|numero|dato|que (?:se )?(?:marco|registro))\b/.test(text)) return 'valor';
   return 'desconocido';
 }
@@ -98,7 +101,8 @@ function extremeText(s: Series, maximum: boolean) {
   return (maximum ? 'Máximo' : 'Mínimo') + ' en ' + labels + ' (' + ties[0].text + ').';
 }
 
-const missingNote = (s: Series) => s.incomplete ? ' Se omitieron valores faltantes.' : '';
+const missingNote = (s: Series) => (s.incomplete ? ' Se omitieron valores faltantes.' : '') +
+  (s.kind === 'detail' && s.description ? ' ' + s.description : '');
 
 function compare(s: Series, a: Point, b: Point) {
   const diff = b.value - a.value;
@@ -176,7 +180,9 @@ function score(q: string, s: Series) {
   const exact = contains(q, name) ? 20 + name.length : 0;
   const dimension = contains(q, axis) ? 3 : 0;
   const labels = s.kind !== 'counter' && s.points.some(p => contains(q, normalize(p.label))) ? 5 : 0;
-  return exact + dimension + labels + q.split(' ').filter(w => !stop.has(w) && words.has(w)).length;
+  const source = s.kind === 'detail' && (contains(q, 'mapa') && s.seriesName?.startsWith('Detalle del mapa') ||
+    contains(q, 'tabla') && s.seriesName?.startsWith('Tabla completa')) ? 8 : 0;
+  return exact + dimension + labels + source + q.split(' ').filter(w => !stop.has(w) && words.has(w)).length;
 }
 
 // These cards have different counting rules. A subgroup is never the whole staff.
@@ -228,9 +234,10 @@ function hasTimeAxis(series: Series, period: 'mes' | 'ano') {
 
 function summary(series: Series[]): Answer {
   const findings = series.map(s => {
+    if (s.kind === 'note') return finding(s, s.description!);
     if (s.kind === 'counter') return finding(s, s.points[0].text);
-    if (s.points.length === 1) return finding(s, s.points[0].label + ' · ' + s.points[0].text + ' (única categoría con datos).');
-    if (s.points.every(p => p.value === s.points[0].value)) return finding(s, 'Todas las categorías con datos registran ' + s.points[0].text + '.');
+    if (s.points.length === 1) return finding(s, s.points[0].label + ' · ' + s.points[0].text + ' (única categoría con datos).' + missingNote(s));
+    if (s.points.every(p => p.value === s.points[0].value)) return finding(s, 'Todas las categorías con datos registran ' + s.points[0].text + '.' + missingNote(s));
     return finding(s, extremeText(s, true) + ' ' + extremeText(s, false) + missingNote(s));
   });
   const result = answer('Resumen de los resultados visibles', findings);
@@ -251,6 +258,43 @@ function summary(series: Series[]): Answer {
   return { ...result, highlights };
 }
 
+function staffDistrict(q: string, intent: Intent, scope: Series[]) {
+  // A direct lookup of an existing cell, never a sum across categories or districts.
+  const table = scope.find(s => s.id === 'personal-categorias' && s.kind === 'detail');
+  const unavailable = answer('Consultá la tabla «Personal por categoría y distrito». Elegí una categoría y un distrito visibles para ver su valor.');
+  if (!table) return unavailable;
+  if (intent === 'resumen' && contains(q, 'personal por categoria y distrito')) return summary([table]);
+  if (intent !== 'valor') return unavailable;
+  const category = (v: string) => normalize(v).replace(/\b(medico|residente)s\b/g, '$1');
+  const query = category(q);
+  const hits = table.points.filter(p => {
+    if (p.parts?.length !== 2) return false;
+    const [district, group] = p.parts.map(category);
+    const place = district.startsWith('distrito ') ? district : 'distrito ' + district;
+    if (!contains(query, place) || !contains(query, group)) return false;
+    return query.replace(place, '').replace(group, '').split(' ').every(w => !w || staffWords.has(w) &&
+      !['real', 'planta', 'personal', 'total'].includes(w));
+  });
+  return hits.length === 1 ? answer('Valor de la tabla', [finding(table, hits[0].label + ' · ' + hits[0].text)]) : unavailable;
+}
+
+function publishedCard(q: string, intent: Intent, scope: Series[]) {
+  if (!['valor', 'porcentaje', 'desconocido'].includes(intent)) return;
+  if (contains(q, 'positividad')) {
+    const rates = scope.filter(s => s.id === 'covid-positividad' || s.id === 'covid-positividad-dia');
+    if (!rates.length) return;
+    const daily = /\b(24 (horas|hs|h)|dia|diaria|diario|ultima jornada)\b/.test(q);
+    const overall = /\b(hasta la fecha|acumulad[ao]|general|total)\b/.test(q);
+    const chosen = rates.filter(s => daily === overall || s.id === (daily ? 'covid-positividad-dia' : 'covid-positividad'));
+    if (!chosen.length) return answer('Elegí el indicador de positividad que corresponde al período consultado.');
+    return answer('Positividad publicada', chosen.map(s => finding(s, s.description ?? s.points[0].text)));
+  }
+  const id = !/\b(cuantos|cantidad|numero)\b/.test(q) && /\b(que barrios|cuales (son |fueron )?los barrios|barrios trabajados)\b/.test(q)
+    ? 'dengue-barrios-detalle' : contains(q, 'por profesional') ? 'pdet-profesionales' : undefined;
+  const card = id && scope.find(s => s.id === id && s.kind === 'note');
+  if (card) return summary([card]);
+}
+
 export function respond(question: string, context: ReturnType<typeof analyze>, selected: string, intent = interpret(question)): Answer {
   const q = normalize(question);
   const all = context.series;
@@ -258,16 +302,25 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (!scope.length) return answer('No hay resultados numéricos compatibles con los filtros actuales.');
   if (sensitiveQuestion(question))
     return answer('Solo puedo consultar datos agrupados. No muestro identificadores ni datos de contacto.');
+  const note = scope.find(s => s.kind === 'note' && (selected || contains(q, normalize(s.title))));
+  if (note?.description?.startsWith('Sin datos') && /\b(por que|falta|sin datos|no aparece)\b/.test(q)) return summary([note]);
   if (/\b(por que|causa de que|motivo de que|predecir|pronostico|prediccion|futuro|proximo|anterior|ayer|hoy|manana)\b/.test(q))
     return answer('Solo puedo describir los valores visibles. Para comparar períodos, indicá dos etiquetas que aparezcan en el mismo gráfico.');
   const periods = q.split(' ').filter(w => (months.includes(w) || /^(19|20)\d\d$/.test(w)) && !context.fixedPeriods.includes(w));
   const matchesPeriod = (s: Series, period: string) => s.points.some(p => contains(normalize(p.label), period));
   if (periods.some(period => !scope.some(s => matchesPeriod(s, period))))
     return answer('Ese período no está entre las categorías visibles. Ajustá los filtros de la sección y volvé a consultar.');
-  if (/\bdistritos?\b/.test(q) && all.some(s => staffCounters.includes(s.id)))
-    return answer('Los contadores reflejan los filtros activos de la sección. Para ver el desglose por distrito, consultá la tabla «Personal por categoría y distrito».');
+  if (/\bdistritos?\b/.test(q) && all.some(s => staffCounters.includes(s.id)) &&
+      !(selected && scope[0]?.kind === 'detail' && (intent === 'resumen' || intent === 'comparar')))
+    return staffDistrict(q, intent, scope);
   if (periods.length && intent !== 'comparar' && intent !== 'valor')
     return answer('Para limitar el análisis a ese período, aplicá el filtro de la sección.');
+  if (!periods.length) {
+    const card = publishedCard(q, intent, scope);
+    if (card) return card;
+  }
+  if (note && !periods.length) return summary([note]);
+  if (intent === 'resumen' && selected) return summary(scope);
   const staff = staffAnswer(q, intent, scope);
   if (staff) return staff;
   if (intent === 'resumen') return summary(scope);
@@ -284,7 +337,7 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   const ranking = intent === 'maximo' || intent === 'minimo';
   const period = ranking && q.match(/\b(?:que|cual (?:es|fue) el|por|entre) (mes(?:es)?|anos?)\b/)?.[1];
   const axis = period && (period.startsWith('mes') ? 'mes' : 'ano');
-  const candidates = scope.filter(s => (!(ranking || intent === 'comparar') || s.kind !== 'counter') &&
+  const candidates = scope.filter(s => s.kind !== 'note' && (!(ranking || intent === 'comparar') || s.kind !== 'counter') &&
     (!axis || hasTimeAxis(s, axis)) &&
     periods.every(period => matchesPeriod(s, period)));
   if (axis && !candidates.length)
@@ -298,10 +351,28 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (ranked[1]?.score === ranked[0].score || (!selected && !ranked[0].score && scope.length > 1))
     return answer('Para precisar la respuesta, elegí un gráfico en «Consultar» y volvé a preguntar.');
   const s = ranked[0].s;
-  const matched = s.points.filter(p => contains(q, normalize(p.label)));
+  let matched = s.points.filter(p => contains(q, normalize(p.label)));
+  if (s.kind === 'detail') {
+    // A short label may also occur inside a longer one ("Sur" / "Zona Sur").
+    if (matched.length > 1) matched = matched.filter(p => !matched.some(other =>
+      other !== p && normalize(other.label) !== normalize(p.label) && contains(normalize(other.label), normalize(p.label))));
+    if (intent === 'valor' && !matched.length && s.points[0].parts?.length && s.points[0].parts.length > 1) {
+      matched = s.points.filter(p => p.parts?.every(part => contains(q, normalize(part))));
+    }
+    if (intent === 'valor' && matched.length > 1)
+      return answer('Hay varios grupos posibles. Indicá los campos de una fila o aplicá los filtros de la sección.');
+  }
   if (mentionedCounter && ranking && !contains(normalize(s.title), normalize(mentionedCounter.title)))
     return answer('No puedo cruzar ese contador con este gráfico. Aplicá primero el filtro de la sección.');
-  if (ranking) return answer('Entre las categorías visibles', [finding(s, extremeText(s, intent === 'maximo') + missingNote(s))]);
+  if (ranking) {
+    let target = s;
+    if (s.kind === 'detail' && (s.points[0].parts?.length || 0) > 1) {
+      const subset = s.points.filter(p => p.parts?.some(part => contains(q, normalize(part))));
+      if (subset.length) target = { ...s, points: subset };
+    }
+    return answer(s.kind === 'detail' ? 'Entre los grupos del detalle' : 'Entre las categorías visibles',
+      [finding(s, extremeText(target, intent === 'maximo') + missingNote(s))]);
+  }
   if (intent === 'porcentaje') return share(s, all, matched, q);
   if (intent === 'comparar') {
     if (matched.length !== 2 || normalize(matched[0].label) === normalize(matched[1].label))

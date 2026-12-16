@@ -193,7 +193,8 @@ test('admin can ask only about eligible results and loses the assistant on autho
   await close(page);
   state.denied = true;
   await page.getByRole('button', { name: 'Actualizar datos' }).click();
-  await expect(page.getByRole('alert')).toContainText('Acceso revocado');
+  await expect(page.getByRole('alert').filter({ hasText: 'Acceso revocado' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Total de atenciones' })).toHaveCount(0);
   await expect(launch(page)).toHaveCount(0);
 });
 

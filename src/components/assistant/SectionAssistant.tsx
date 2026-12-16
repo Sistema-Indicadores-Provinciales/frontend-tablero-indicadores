@@ -43,7 +43,8 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
     ?? context.series.find(s => s.kind !== 'counter' && s.points.length > 1);
   const comparison = sample && sample.points.length > 1 && sample.points[0].label !== sample.points[sample.points.length - 1].label
     ? 'Compará ' + sample.points[0].label + ' y ' + sample.points[sample.points.length - 1].label : '';
-  const quickActions = sample && sample.kind !== 'counter' ? ['Máximo', 'Mínimo', ...(comparison && comparison.length < 90 ? [comparison] : [])] : [];
+  const quickActions = sample && sample.kind !== 'counter' && sample.kind !== 'note'
+    ? ['Máximo', 'Mínimo', ...(comparison && comparison.length < 90 ? [comparison] : [])] : [];
   const shareQuestion = useMemo(() => {
     const field = context.series.find(s => s.id === 'extra-iasep' || s.id === 'pdet-sin');
     if (!field) return;
@@ -166,13 +167,17 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
           </select>
         </label>
         <div className="assistant-filters">{context.filters.length ? context.filters.join('  ·  ') : 'Sin filtros de sección'}</div>
+        {focus?.kind === 'detail' && <div className="assistant-filters">
+          {focus.seriesName?.startsWith('Detalle del mapa') ? 'Uso el detalle completo del mapa, incluso los grupos sin punto.' :
+            'Uso todas las páginas de la tabla agrupada.'} Comparo cada grupo por separado.
+        </div>}
         {context.omitted > 0 && <div className="assistant-note">Se omiten {context.omitted} de {widgets.length} gráficos por su formato, filtros incompatibles o falta de datos.</div>}
       </div>
       <div ref={log} className="assistant-log" role="log" aria-label="Conversación">
         {!history.length && <div className="assistant-intro">
           <Insights fontSize="large" />
           <h3>¿Qué querés saber?</h3>
-          <p>{context.series.length ? 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.' : 'No hay resultados numéricos compatibles. Revisá los filtros de la sección.'}</p>
+          <p>{focus?.kind === 'note' ? focus.description : context.series.length ? 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.' : 'No hay resultados compatibles. Revisá los filtros de la sección.'}</p>
           <div className="assistant-privacy"><Shield fontSize="small" /> <span>Las preguntas se procesan en este equipo y se borran al cerrar. Evitá incluir datos personales.</span></div>
         </div>}
         {history.map(({ id, question: text, answer, method }) => <article key={id}>
