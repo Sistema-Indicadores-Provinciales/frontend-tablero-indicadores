@@ -161,9 +161,13 @@ function FilterControl({ column, displayName, options, selection, loading, onCha
           }} onKeyDown={event => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
-            if (loading) return;
-            if (shown.length === 1) toggleValue(shown[0]);
-            else if (!shown.length) addCustom();
+            if (loading || !custom) return;
+            if (shown.length === 1 && !mode) {
+              onChange({ mode: 'include', values: [shown[0]] });
+              setPendingAll(false);
+            } else if (shown.length === 1) {
+              if (pendingAll || selectedValues.includes(shown[0]) || selectedValues.length < 100) toggleValue(shown[0]);
+            } else if (!shown.length) addCustom();
           }}
           inputProps={{ 'aria-label': `Buscar en ${displayName}`, maxLength: 2000 }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />

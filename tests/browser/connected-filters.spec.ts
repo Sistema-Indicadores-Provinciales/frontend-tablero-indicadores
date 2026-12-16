@@ -137,6 +137,7 @@ test('viewers filter and clear without editing, keep filters when refreshing and
   state.chartFailure = true;
   await page.getByRole('button', { name: 'Actualizar datos', exact: true }).click();
   await expect(page.getByText('No se pudieron consultar los datos.')).toBeVisible();
+  await expect(page.getByText('Se muestran los últimos datos disponibles para estos filtros.', { exact: false })).toBeVisible();
   await expect(page.locator('.generator-indicator strong')).toHaveText('1.500');
   state.chartFailure = false;
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click();

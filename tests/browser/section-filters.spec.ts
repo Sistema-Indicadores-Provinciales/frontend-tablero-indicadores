@@ -362,6 +362,50 @@ test('revoked access removes chart results and filter values on the next selecti
   await expect(page.locator('.generator-indicator')).toHaveCount(0);
 });
 
+test('a failed filter change cannot leave totals or charts from another selection on screen', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/educacion/intervenciones');
+  const amounts = page.locator('.generator-indicator strong');
+  await expect(amounts).toHaveText(['100', '100', '100', '7']);
+  await only(page, 'Mes', 'Enero');
+  await expect(amounts).toHaveText(['10', '10', '10', '7']);
+  await page.route('**/v2/workspaces/saved/render', route =>
+    route.fulfill({ status: 503, json: { detail: 'Fallo al aplicar la selección' } }), { times: 1 });
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(page.getByRole('alert')).toContainText('Fallo al aplicar la selección');
+  await expect(amounts).toHaveCount(0);
+  await expect(page.locator('.generator-chart-content')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(amounts).toHaveText(['100', '100', '100', '7']);
+  expect(state.requests.at(-1)?.filters).toEqual({});
+});
+
+test('retrying the initial section request restores default filters before rendering any totals', async ({ page }) => {
+  const state = await setup(page);
+  Object.assign(state.workspace, { default_filters: { Mes: ['Enero'] } });
+  let fail = true;
+  await page.route('**/v2/workspaces/saved/view', route => fail
+    ? route.fulfill({ status: 503, json: { detail: 'Fallo de carga inicial' } }) : route.fallback());
+  await page.goto('/educacion/intervenciones');
+  await expect(page.getByRole('alert')).toContainText('Fallo de carga inicial');
+  fail = false;
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(page.locator('.generator-indicator strong')).toHaveText(['10', '10', '10', '7']);
+  expect(state.requests.length).toBeGreaterThan(0);
+  expect(state.requests.every(req => req.filters.Mes?.[0] === 'Enero')).toBe(true);
+});
+
+test('Enter on a single search match selects it instead of excluding it', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/educacion/intervenciones');
+  await page.getByRole('button', { name: 'Filtrar por Mes', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'Buscar en Mes' });
+  await box.fill('ene');
+  await box.press('Enter');
+  await expect.poll(() => state.requests.at(-1)?.filters.Mes).toEqual(['Enero']);
+  await expect(page.locator('.generator-indicator strong')).toHaveText(['10', '10', '10', '7']);
+});
+
 test('rapid filter changes discard a slow previous response', async ({ page }) => {
   const state = await setup(page);
   let started = false, release!: () => void;

@@ -32,7 +32,8 @@ function catalogFrom(options: FilterOptions): FilterOptions {
 function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: Props) {
   const { changeNavTitle } = useContext(NavbarContext);
   const [workspace, setWorkspace] = useState<WorkspaceView | null>(null);
-  const [results, setResults] = useState<Record<string, SectionWidgetRender>>({});
+  const [lastRender, setLastRender] = useState<{ signature: string; widgets: Record<string, SectionWidgetRender> }>();
+  const [viewAttempt, setViewAttempt] = useState(0);
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({});
   const [catalog, setCatalog] = useState<FilterOptions>({});
   const [filters, setFilters] = useState<SectionFilters>({});
@@ -61,6 +62,9 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
     columns.includes(column) && selection.values.length,
   )));
   const activeFilters = useMemo<SectionFilters>(() => JSON.parse(filterSignature), [filterSignature]);
+  // A failed refresh can keep the current view, but never reuse figures for different filters.
+  const hasCurrentResults = lastRender?.signature === filterSignature;
+  const results = hasCurrentResults ? lastRender.widgets : {};
 
   const renderSection = useCallback(async (selectedFilters: SectionFilters, refresh = false) => {
     request.current?.abort();
@@ -81,7 +85,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       if (controller.signal.aborted || version !== requestVersion.current) return;
       snapshotId.current = data.snapshot_id;
       setWorkspace(data.workspace);
-      setResults(data.widgets);
+      setLastRender({ signature: JSON.stringify(selectedFilters), widgets: data.widgets });
       setFilterOptions(data.filter_options || {});
       setCatalog(previous => ({ ...previous, ...catalogFrom(data.filter_options || {}) }));
     } catch (cause) {
@@ -89,7 +93,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       const status = isAxiosError(cause) ? cause.response?.status : undefined;
       if ([401, 403, 404].includes(status || 0)) {
         snapshotId.current = '';
-        setWorkspace(null); setResults({}); setFilterOptions({}); setCatalog({}); setFilters({});
+        setWorkspace(null); setLastRender(undefined); setFilterOptions({}); setCatalog({}); setFilters({});
       }
       setSnapshotExpired(status === 409 && !!snapshotId.current && !refresh);
       setError(errorMessage(cause));
@@ -107,7 +111,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
     request.current?.abort();
     requestVersion.current++;
     snapshotId.current = '';
-    setWorkspace(null); setResults({}); setFilterOptions({}); setCatalog({}); setFilters({});
+    setWorkspace(null); setLastRender(undefined); setFilterOptions({}); setCatalog({}); setFilters({});
     setViewLoading(true); setRendering(false); setRefreshing(false); setError(''); setSnapshotExpired(false);
     analytics.get<WorkspaceView>(`/v2/workspaces/${encodeURIComponent(workspaceId)}/view`, { signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) {
@@ -117,13 +121,13 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       .catch(cause => { if (!controller.signal.aborted) setError(errorMessage(cause)); })
       .finally(() => { if (!controller.signal.aborted) setViewLoading(false); });
     return () => controller.abort();
-  }, [workspaceId]);
+  }, [workspaceId, viewAttempt]);
 
   useEffect(() => {
     snapshotId.current = '';
     request.current?.abort();
     requestVersion.current++;
-    setResults({}); setFilterOptions({}); setSnapshotExpired(false);
+    setLastRender(undefined); setFilterOptions({}); setSnapshotExpired(false);
   }, [connectionVersion]);
 
   useEffect(() => {
@@ -133,11 +137,15 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
   useEffect(() => () => request.current?.abort(), []);
 
   const widgets = workspace?._id === workspaceId ? workspace.widgets : [];
-  const retry = () => { void renderSection(activeFilters); };
+  const retry = () => {
+    if (!workspace) setViewAttempt(attempt => attempt + 1);
+    else void renderSection(activeFilters);
+  };
   const refreshData = () => { void renderSection(activeFilters, true); };
   const busy = viewLoading || rendering;
   const statusText = viewLoading ? 'Cargando sección…' : rendering
     ? (refreshing ? 'Actualizando datos…' : 'Aplicando filtros…')
+    : error ? (hasCurrentResults ? 'Se muestran los últimos datos disponibles para estos filtros.' : 'No se pudieron cargar los resultados.')
     : 'Los filtros se aplican a los gráficos compatibles de la sección';
 
   return <main className="generator saved-dashboard">
@@ -151,7 +159,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
     {error && <p role="alert" className="generator-error">{error} <button type="button" onClick={snapshotExpired ? refreshData : retry} disabled={busy}>{snapshotExpired ? 'Actualizar datos' : 'Reintentar'}</button></p>}
     {(workspace?.requires_google || workspace?.source_kind === 'google') && (error || Object.values(results).some(result => result.error)) &&
       <p className="generator-hint">Si la hoja necesita autorización, administrá tu <button type="button" onClick={() => openGoogleAccount(true)}>Cuenta de Google</button> desde el menú del usuario.</p>}
-    {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
-    <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />
+    {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={error && !hasCurrentResults ? {} : filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
+    {(!error || hasCurrentResults) && <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />}
   </main>;
 }
