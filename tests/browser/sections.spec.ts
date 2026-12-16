@@ -131,6 +131,52 @@ test('empty sections give readers a clear empty state without opening an editor'
   await page.getByRole('link', { name: 'Inventario', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('todavía no tiene gráficos');
   await expect(page.getByRole('heading', { name: 'Generador de gráficos' })).toHaveCount(0);
+  const navbar = page.getByRole('banner');
+  await expect(navbar.getByText('Inventario', { exact: true })).toBeVisible();
+  await expect(navbar.getByRole('button', { name: /^Inventario$/i })).toHaveCount(0);
+});
+
+test('the section title opens navigation to the other accessible sections', async ({ page }) => {
+  const state = await system(page, { guest: true });
+  state.workspace = { _id: 'saved', name: 'Inventario', source_id: 'file', published: true, widgets: [] };
+  const dashboard = {
+    _id: did, keyname: 'equipamiento', name: 'Equipamiento médico', show: true,
+    sections: [
+      { _id: sid, keyname: 'inventario', name: 'Inventario', show: true, workspaceId: 'saved' },
+      { _id: 'movimientos', keyname: 'movimientos', name: 'Movimientos', show: true },
+      { _id: 'interno', keyname: 'interno', name: 'Interno', show: true },
+      { _id: 'archivo', keyname: 'archivo', name: 'Archivo', show: false },
+    ],
+  };
+  await page.route('**/dashboard/get-all', route => route.fulfill({ json: { data: [dashboard] } }));
+  await page.route('**/user/my-dashboards', route => route.fulfill({
+    json: { data: [{ ...dashboard, sections: ['inventario', 'movimientos', 'archivo'] }] },
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/equipamiento');
+
+  const navbar = page.getByRole('banner');
+  await expect(navbar.getByText(/[ií]ndice tablero de equipamiento médico/i)).toBeVisible();
+  await expect(navbar.getByRole('button', { name: 'Secciones del tablero' })).toHaveCount(0);
+  await expect(navbar.getByRole('button', { name: /equipamiento médico/i })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Inventario', exact: true }).click();
+  await expect(page.locator('.saved-dashboard h1')).toHaveText('Inventario');
+
+  const title = navbar.getByRole('button', { name: /^Inventario$/i });
+  await title.press('Enter');
+  const menu = page.getByRole('menu', { name: /^Inventario$/i });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Movimientos']);
+  await menu.getByRole('menuitem', { name: 'Movimientos' }).press('Escape');
+  await expect(title).toBeFocused();
+  await title.click();
+  await menu.getByRole('menuitem', { name: 'Movimientos' }).click();
+  await expect(page).toHaveURL(/\/equipamiento\/movimientos$/);
+  await expect(menu).toHaveCount(0);
+
+  const nextTitle = navbar.getByRole('button', { name: /^Movimientos$/i });
+  await expect(nextTitle).toHaveAttribute('aria-expanded', 'false');
+  await nextTitle.click();
+  await expect(page.getByRole('menu', { name: /^Movimientos$/i }).getByRole('menuitem')).toHaveText(['Inventario']);
 });
 
 test('public Sheets import keeps the selected section and saved charts need no Google connection', async ({ page }) => {

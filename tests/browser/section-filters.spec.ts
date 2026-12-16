@@ -16,7 +16,7 @@ async function only(page: Page, column: string, value: string) {
 }
 
 async function setup(page: Page, legacy = false, contextual = false) {
-  const state = { denied: false, requests: [] as { id: string; filters: Record<string, string[]> }[], saves: [] as any[],
+  const state = { denied: false, suggestionLimit: undefined as number | undefined, requests: [] as { id: string; filters: Record<string, string[]> }[], saves: [] as any[],
     rows: [
       { Año: '2026', Mes: 'Enero', Tipo: 'Individual', Total: 10 },
       { Año: '2026', Mes: 'Febrero', Tipo: 'Grupal', Total: 20 },
@@ -55,7 +55,7 @@ async function setup(page: Page, legacy = false, contextual = false) {
             return { data: { labels: ['Total'], datasets: [{ label: 'Total', data: [id === '3' ? 7 : rows.reduce((sum, row) => sum + Number(row.Total), 0)] }], filtered_rows: id === '3' ? 1 : rows.length, warnings: [],
               filter_options: id === '3' ? { Tipo: { values: ['Grupal'], total: 1 } } : Object.fromEntries((state.workspace.filter_columns || []).map(column => {
                 const values = [...new Set(state.rows.filter(row => matches(row, column)).map(row => String(row[column])))];
-                return [column, { values: values.slice(0, 100), total: values.length, type: options[column as keyof typeof options].type,
+                return [column, { values: values.slice(0, state.suggestionLimit), total: values.length, type: options[column as keyof typeof options].type,
                   unfiltered_total: new Set(state.rows.map(row => row[column])).size, available_selected: (filters[column] || []).filter((value: string) => values.includes(value)) }];
               })), ignored_filters: id === '3' ? Object.keys(filters).filter(column => column !== 'Tipo') : [] } };
           }
@@ -254,8 +254,27 @@ test('cascading options wait for current chart responses and never mix with stal
   await expect(popup.getByRole('listitem').getByRole('paragraph')).toHaveText(['Grupal', 'Individual']);
 });
 
-test('values beyond the suggestion limit remain valid selections after server validation', async ({ page }) => {
+test('a large filter renders visible rows and can scroll and search the full list', async ({ page }) => {
   const state = await setup(page, false, true);
+  state.rows = Array.from({ length: 1000 }, (_, index) => ({ Año: '2026', Mes: 'Enero', Tipo: `Tipo ${index}`, Total: 1 }));
+  await page.goto('/educacion/intervenciones');
+  await page.getByRole('button', { name: 'Filtrar por Tipo', exact: true }).click();
+  const popup = page.getByRole('dialog', { name: 'Filtrar por Tipo' });
+  const list = popup.getByRole('region', { name: 'Valores del filtro' });
+  const lastOption = list.getByRole('checkbox', { name: 'Tipo 999', exact: true });
+  await expect(list.getByRole('listitem').first()).toContainText('Tipo 0');
+  await expect(lastOption).toHaveCount(0);
+  await list.press('End');
+  await expect(lastOption).toBeInViewport();
+  await popup.getByRole('textbox').fill('o 500');
+  await expect(popup.getByRole('listitem')).toHaveCount(1);
+  await popup.getByRole('button', { name: 'Solamente Tipo 500', exact: true }).click();
+  await expect(page.locator('.generator-indicator strong')).toHaveText(['1', '1', '1', '7']);
+});
+
+test('values beyond a truncated list remain valid selections after server validation', async ({ page }) => {
+  const state = await setup(page, false, true);
+  state.suggestionLimit = 100;
   state.rows = Array.from({ length: 120 }, (_, index) => ({ Año: '2026', Mes: 'Enero', Tipo: `Tipo ${index}`, Total: 1 }));
   await page.goto('/educacion/intervenciones');
   await only(page, 'Mes', 'Enero');
@@ -263,6 +282,7 @@ test('values beyond the suggestion limit remain valid selections after server va
   const popup = page.getByRole('dialog', { name: 'Filtrar por Tipo' });
   await popup.getByRole('textbox').fill('Tipo 119');
   await popup.getByRole('textbox').press('Enter');
+  await popup.getByRole('region', { name: 'Valores del filtro' }).press('End');
   await expect(popup.getByRole('checkbox', { name: 'Tipo 119', exact: true })).toBeChecked();
   await expect(popup.getByRole('button', { name: 'Solamente Tipo 119', exact: true })).toBeEnabled();
   await expect(popup.getByText('Sin datos con los otros filtros')).toHaveCount(0);
@@ -340,6 +360,50 @@ test('revoked access removes chart results and filter values on the next selecti
   await expect(page.getByRole('alert')).toContainText('No tenés acceso');
   await expect(bar).toHaveCount(0);
   await expect(page.locator('.generator-indicator')).toHaveCount(0);
+});
+
+test('a failed filter change cannot leave totals or charts from another selection on screen', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/educacion/intervenciones');
+  const amounts = page.locator('.generator-indicator strong');
+  await expect(amounts).toHaveText(['100', '100', '100', '7']);
+  await only(page, 'Mes', 'Enero');
+  await expect(amounts).toHaveText(['10', '10', '10', '7']);
+  await page.route('**/v2/workspaces/saved/render', route =>
+    route.fulfill({ status: 503, json: { detail: 'Fallo al aplicar la selección' } }), { times: 1 });
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(page.getByRole('alert')).toContainText('Fallo al aplicar la selección');
+  await expect(amounts).toHaveCount(0);
+  await expect(page.locator('.generator-chart-content')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(amounts).toHaveText(['100', '100', '100', '7']);
+  expect(state.requests.at(-1)?.filters).toEqual({});
+});
+
+test('retrying the initial section request restores default filters before rendering any totals', async ({ page }) => {
+  const state = await setup(page);
+  Object.assign(state.workspace, { default_filters: { Mes: ['Enero'] } });
+  let fail = true;
+  await page.route('**/v2/workspaces/saved/view', route => fail
+    ? route.fulfill({ status: 503, json: { detail: 'Fallo de carga inicial' } }) : route.fallback());
+  await page.goto('/educacion/intervenciones');
+  await expect(page.getByRole('alert')).toContainText('Fallo de carga inicial');
+  fail = false;
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(page.locator('.generator-indicator strong')).toHaveText(['10', '10', '10', '7']);
+  expect(state.requests.length).toBeGreaterThan(0);
+  expect(state.requests.every(req => req.filters.Mes?.[0] === 'Enero')).toBe(true);
+});
+
+test('Enter on a single search match selects it instead of excluding it', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/educacion/intervenciones');
+  await page.getByRole('button', { name: 'Filtrar por Mes', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'Buscar en Mes' });
+  await box.fill('ene');
+  await box.press('Enter');
+  await expect.poll(() => state.requests.at(-1)?.filters.Mes).toEqual(['Enero']);
+  await expect(page.locator('.generator-indicator strong')).toHaveText(['10', '10', '10', '7']);
 });
 
 test('rapid filter changes discard a slow previous response', async ({ page }) => {
