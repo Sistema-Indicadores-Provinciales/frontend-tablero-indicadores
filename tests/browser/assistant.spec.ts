@@ -114,7 +114,7 @@ test('narrow dark layout answers without model controls and declines unrelated r
   await expect(launch(page)).toBeVisible();
 });
 
-async function saved(page: Page, profileType: 'ADMIN' | 'INVITADO') {
+async function saved(page: Page, profileType: 'ADMIN' | 'INVITADO', serverRole = profileType) {
   const state = { denied: false };
   const board = { _id: 'b', keyname: 'salud', name: 'Salud', show: true, sections: [
     { _id: 'section', keyname: 'informe', name: 'Informe', show: true, workspaceId: 'saved' },
@@ -127,9 +127,10 @@ async function saved(page: Page, profileType: 'ADMIN' | 'INVITADO') {
   await page.addInitScript(role => localStorage.setItem('user', JSON.stringify({
     _id: 'demo', username: 'Demo', profileType: role, access_token: 'test',
   })), profileType);
-  await page.route(/:(3000|8000)\//, route => {
-    const path = new URL(route.request().url()).pathname;
+  await page.route(url => ['3000', '8000'].includes(url.port) || /^\/(api|analytics)\//.test(url.pathname), route => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/(api|analytics)(?=\/)/, '');
     let json: unknown = { data: [] };
+    if (path === '/user') json = { data: { _id: 'demo', profileType: serverRole } };
     if (path === '/dashboard/get-all') json = { data: [board] };
     if (path === '/user/my-dashboards') json = { data: [{ ...board, sections: ['informe'] }] };
     if (path.endsWith('/saved/view')) json = workspace;
@@ -170,5 +171,12 @@ test('admin can ask only about eligible results and loses the assistant on autho
 
 test('the pilot is hidden from guests', async ({ page }) => {
   await saved(page, 'INVITADO');
+  await expect(launch(page)).toHaveCount(0);
+});
+
+test('the role stored in the browser cannot enable the assistant when the server reports a guest', async ({ page }) => {
+  const verified = page.waitForResponse(res => /\/user$/.test(res.url()) && res.status() === 200);
+  await saved(page, 'ADMIN', 'INVITADO');
+  await verified;
   await expect(launch(page)).toHaveCount(0);
 });

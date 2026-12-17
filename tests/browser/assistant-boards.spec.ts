@@ -52,10 +52,13 @@ async function routeBoard(page: Page, key: string, section: string, role: string
   })), role);
   await page.route('**/*', route => {
     const req = route.request();
-    const { hostname, port, pathname } = new URL(req.url());
-    if (!['localhost', '127.0.0.1'].includes(hostname)) return route.abort();
-    if (!['3000', '8000'].includes(port)) return route.continue();
+    const { hostname, port, pathname: requestPath } = new URL(req.url());
+    const appHost = new URL(test.info().project.use.baseURL!).hostname;
+    if (![appHost, 'localhost', '127.0.0.1'].includes(hostname)) return route.abort();
+    if (!['3000', '8000'].includes(port) && !/^\/(api|analytics)\//.test(requestPath)) return route.continue();
+    const pathname = requestPath.replace(/^\/(api|analytics)(?=\/)/, '');
     let json: unknown = { data: [] };
+    if (pathname === '/user') json = { data: { _id: 'demo', profileType: role } };
     if (pathname === '/dashboard/get-all') json = { data: [board] };
     if (pathname === '/user/my-dashboards') json = { data: [{ ...board, sections: [section] }] };
     if (pathname.endsWith('/saved/view')) json = workspace;
@@ -81,12 +84,13 @@ test('Coparticipación follows the native filters and links back to each chart o
   await launch(page).click();
   await expect(panel(page).getByRole('option')).toHaveCount(7);
   await expect(panel(page)).not.toContainText(/Ollama|Activar IA/);
-  await context.setOffline(true);
   const requests: string[] = [];
   page.on('request', r => requests.push(r.url()));
   const summary = await ask(page, 'Explicame este tablero');
   await expect(summary.locator('.assistant-finding')).toHaveCount(6);
   await expect(summary).toContainText('Interpretado en el navegador');
+  expect(requests).toEqual([]);
+  await context.setOffline(true);
   const answer = await ask(page, '¿Qué provincia tuvo mayor variación en enero?');
   await expect(answer).toContainText('FORMOSA (0,00%');
   await answer.getByRole('button', { name: /VARIACIÓN INTERANUAL/ }).click();

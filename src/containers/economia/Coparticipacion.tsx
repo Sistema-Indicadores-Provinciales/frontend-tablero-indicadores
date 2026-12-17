@@ -207,14 +207,14 @@ const Coparticipacion: React.FC = () => {
                 : <BarChartPlotly series={seriesVariacion} xLabel="Mes" yLabel="Variación" title={`${tipoVariacion} por provincia y mes`} />
             }
         </DashboardItem>
-        {import.meta.env.DEV && <Assistant key={JSON.stringify([filters, tipoVariacion, libreria])}
+        <Assistant revision={JSON.stringify([filters, tipoVariacion, libreria])}
             title="Coparticipación · CFI y totales"
             coparticipacion={{
               pesos: seriesTotal, usd: seriesUSD, variations: seriesVariacion, variation: tipoVariacion,
               province: String(filters.PROVINCIA), year: String(añoSeleccionado),
               months: availableOptions.MES.filter(o => mesesSeleccionados.includes(o.value)).map(o => o.label),
               library: libreria,
-            }} />}
+            }} />
     </DashboardLayout>
   );
 };

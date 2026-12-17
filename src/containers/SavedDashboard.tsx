@@ -163,8 +163,8 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       <p className="generator-hint">Si la hoja necesita autorización, administrá tu <button type="button" onClick={() => openGoogleAccount(true)}>Cuenta de Google</button> desde el menú del usuario.</p>}
     {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={error && !hasCurrentResults ? {} : filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
     {(!error || hasCurrentResults) && <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />}
-    {import.meta.env.DEV && !busy && !error && widgets.length > 0 && Object.keys(results).length > 0 &&
-      <Assistant key={JSON.stringify([connectionVersion, filterSignature, requestVersion.current])}
-        title={title} widgets={widgets} results={results} filters={activeFilters} aliases={workspace?.column_aliases} />}
+    <Assistant ready={!busy && !error && widgets.length > 0 && Object.keys(results).length > 0}
+      revision={JSON.stringify([connectionVersion, filterSignature, requestVersion.current])}
+      title={title} widgets={widgets} results={results} filters={activeFilters} aliases={workspace?.column_aliases} />
   </main>;
 }

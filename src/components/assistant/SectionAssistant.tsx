@@ -107,7 +107,7 @@ function Conversation({ view, onClose }: { view: Props; onClose: () => void }) {
     </>;
   }
 
-  return <dialog ref={dialog} className="local-assistant" aria-labelledby="assistant-title"
+  return <dialog ref={dialog} className="local-assistant" aria-labelledby="assistant-title" translate="no"
     onCancel={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }}>
     <div className="assistant-panel">
       <header>
