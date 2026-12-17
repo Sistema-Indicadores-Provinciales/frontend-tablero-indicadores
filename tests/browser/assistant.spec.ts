@@ -12,7 +12,7 @@ async function ask(page: Page, text: string) {
   await expect(answer(page)).toContainText(text);
 }
 
-test('an overview covers the entire section without selecting a chart or connecting a model', async ({ page, context }) => {
+test('a learned phrasing returns the full overview offline', async ({ page, context }) => {
   await page.goto(demo);
   await launch(page).click();
   await expect(page.getByRole('dialog').getByRole('combobox')).toHaveValue('');
@@ -20,7 +20,8 @@ test('an overview covers the entire section without selecting a chart or connect
   page.on('request', req => requests.push(req.url()));
   await context.setOffline(true);
   try {
-    await ask(page, overview);
+    await ask(page, '¿Qué dijeron los gráficos?');
+    await expect(answer(page)).toContainText('Interpretado en el navegador');
     await expect(answer(page)).toContainText('Resumen de los resultados visibles');
     await expect(answer(page)).toContainText(/Total de atenciones\s*860/);
     await expect(answer(page)).toContainText('Junio (180)');
@@ -55,7 +56,8 @@ test('answers with no network, cites visible widgets, forgets questions on close
     await expect(answer(page)).toContainText('Febrero · 120');
     await ask(page, '¿Qué mes tuvo más atenciones?');
     await expect(answer(page)).toContainText('Junio (180)');
-    await ask(page, 'Compará enero y marzo');
+    await ask(page, '¿Cómo quedó enero respecto de marzo?');
+    await expect(answer(page)).toContainText('Interpretado en el navegador');
     await expect(answer(page)).toContainText('+50 %');
     await ask(page, 'Compará marzo y enero');
     await expect(answer(page)).toContainText('-33,33 %');
@@ -77,29 +79,34 @@ test('answers with no network, cites visible widgets, forgets questions on close
   await page.getByRole('button', { name: 'Resumí la sección' }).click();
   await expect(answer(page)).toContainText(/Total de atenciones\s*100/);
   await expect(answer(page)).not.toContainText('860');
-  await ask(page, '¿Qué porcentaje representa sin cobertura en enero?');
+  await ask(page, '¿Qué peso tiene sin cobertura?');
+  await expect(answer(page)).toContainText('Interpretado en el navegador');
   await expect(answer(page)).toContainText('40 % (40 de 100)');
   await answer(page).getByRole('button', { name: 'Total de atenciones' }).click();
   await expect(launch(page)).toBeVisible();
 });
 
-test('narrow dark layout offers only Ollama and answers without enabling it', async ({ page }) => {
+test('narrow dark layout answers without model controls and declines unrelated requests', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto(demo);
   await page.getByRole('button', { name: 'Modo oscuro' }).click();
   await launch(page).click();
   const modelControls = page.getByRole('dialog').locator('.assistant-mode');
-  await expect(modelControls.getByRole('button')).toHaveText(['Activar Ollama']);
-  await expect(modelControls.getByRole('status')).toHaveText('Cálculo local');
+  await expect(modelControls).toHaveText('Procesamiento en el navegador');
+  await expect(modelControls.getByRole('button')).toHaveCount(0);
   await ask(page, overview);
   await expect(answer(page)).toContainText(/Total de atenciones\s*860/);
   await ask(page, '¿En qué mes se tocó techo?');
   await expect(answer(page)).toContainText('Junio (180)');
-  await expect(answer(page)).toContainText('similitud con ejemplos locales');
+  await expect(answer(page)).toContainText('Interpretado en el navegador');
   await ask(page, 'Dame un pantallazo');
   await expect(answer(page)).toContainText('Resumen de los resultados visibles');
   await ask(page, 'Necesito una receta de cocina');
-  await expect(answer(page)).not.toContainText('860');
+  await expect(answer(page).locator('.assistant-finding')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Consultar' }).selectOption({ label: 'Atenciones por mes' });
+  await ask(page, '¿Quién ocupa el primer lugar?');
+  await expect(answer(page)).toContainText('Interpretado por similitud con ejemplos locales');
+  await expect(answer(page)).toContainText('Junio (180)');
   await page.getByRole('button', { name: 'Mínimo' }).click();
   await expect(answer(page)).toContainText('Enero (100)');
   await expect(page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
@@ -146,7 +153,8 @@ async function saved(page: Page, profileType: 'ADMIN' | 'INVITADO') {
 test('admin can ask only about eligible results and loses the assistant on authorization error', async ({ page }) => {
   const state = await saved(page, 'ADMIN');
   await launch(page).click();
-  await ask(page, 'Resumí la sección');
+  await ask(page, '¿Qué dijeron los gráficos?');
+  await expect(answer(page)).toContainText('Interpretado en el navegador');
   await expect(answer(page)).toContainText('Total de atenciones');
   await expect(answer(page)).not.toContainText(/Otro período|Sin filas|Dato individual|Detalle|Fallido/);
   await expect(page.getByRole('button', { name: '% sin cobertura' })).toHaveCount(0);
@@ -159,123 +167,6 @@ test('admin can ask only about eligible results and loses the assistant on autho
   await expect(page.getByRole('region', { name: 'Total de atenciones' })).toHaveCount(0);
   await expect(launch(page)).toHaveCount(0);
 });
-
-const ollama = 'http://127.0.0.1:11439/api/';
-const localModel = {
-  name: 'embeddinggemma:300m-qat-q4_0',
-  digest: '101341d65c2ccbf23f16650b79d30b9fca94a45ffa09a9984c600157b81a58df',
-};
-
-test('Ollama only gets the current question after consent and a fresh local-only check', async ({ page }) => {
-  const batches: string[][] = [];
-  const vector = (index: number) => Array.from({ length: 768 }, (_, i) => Number(i === index));
-  let cloudDisabled = true;
-  let requests = 0;
-  let top = 0;
-  await page.route(ollama + '**', route => {
-    requests++;
-    const req = route.request();
-    expect(req.headers().authorization).toBeUndefined();
-    expect(req.headers().cookie).toBeUndefined();
-    expect(req.headers().referer).toBeUndefined();
-    if (req.url() === ollama + 'status') return route.fulfill({ json: { cloud: { disabled: cloudDisabled } } });
-    if (req.url() === ollama + 'tags') return route.fulfill({ json: { models: [localModel] } });
-    expect(req.url()).toBe(ollama + 'embed');
-    const { input } = req.postDataJSON();
-    expect(req.postDataJSON()).toEqual({ model: localModel.name, input, truncate: false, options: { num_thread: 2, num_ctx: 512 } });
-    if (!batches.length) top = input.indexOf('¿Cuál es el máximo?');
-    batches.push(input);
-    return route.fulfill({ json: { model: localModel.name,
-      embeddings: input.map((_: string, i: number) => vector(input.length === 1 ? top : i)) } });
-  });
-  await page.goto(demo);
-  await launch(page).click();
-  await ask(page, '¿Cuántas atenciones hubo?');
-  expect(requests).toBe(0);
-  await page.getByRole('button', { name: 'Activar Ollama' }).click();
-  await expect(page.getByText('Ollama local · EmbeddingGemma')).toBeVisible();
-  expect(batches).toHaveLength(1);
-  expect(batches[0].join(' ')).not.toMatch(/Atenciones médicas|Cuántas atenciones hubo|860/);
-  await ask(page, '¿En qué mes se alcanzó el tope?');
-  await expect(answer(page)).toContainText('Junio (180)');
-  await expect(answer(page)).toContainText('Interpretado por Ollama local');
-  expect(batches[1]).toEqual(['¿En qué mes se alcanzó el tope?']);
-  await ask(page, 'Compará enero y marzo');
-  await expect(answer(page)).toContainText('+50 %');
-  const box = page.getByRole('textbox', { name: 'Pregunta sobre la sección' });
-  await box.fill('Buscá el DNI 12345678');
-  await box.press('Enter');
-  await expect(answer(page)).toContainText('Solo puedo consultar datos agrupados');
-  await expect(page.getByRole('log')).not.toContainText('12345678');
-  expect(requests).toBe(6);
-  cloudDisabled = false;
-  await ask(page, 'Dame un pantallazo');
-  await expect(page.getByText('Se perdió la conexión', { exact: false })).toBeVisible();
-  await expect(answer(page)).toContainText('Resumen de los resultados visibles');
-  expect(batches).toHaveLength(2);
-  await close(page);
-  await launch(page).click();
-  await expect(page.getByRole('button', { name: 'Activar Ollama' })).toBeVisible();
-  await expect(page.getByRole('article')).toHaveCount(0);
-});
-
-test('Ollama refuses other models, redirects and unverified local services', async ({ page }) => {
-  let scenario = '';
-  let redirected = false;
-  let embeddings = 0;
-  await page.route(ollama + '**', route => {
-    const url = route.request().url();
-    if (url === ollama + 'status') {
-      if (scenario === 'unreachable') return route.abort();
-      if (scenario === 'redirect') return route.fulfill({ status: 307, headers: { location: ollama + 'another' } });
-      return route.fulfill({ json: { cloud: { disabled: scenario !== 'cloud' } } });
-    }
-    if (url === ollama + 'tags') return route.fulfill({ json: {
-      models: [scenario === 'digest' ? { ...localModel, digest: 'other' } : localModel],
-    } });
-    if (url === ollama + 'another') redirected = true;
-    if (url === ollama + 'embed') embeddings++;
-    return route.abort();
-  });
-  await page.goto(demo);
-  await launch(page).click();
-  for (scenario of ['digest', 'cloud', 'redirect', 'unreachable']) {
-    await page.getByRole('button', { name: 'Activar Ollama' }).click();
-    await expect(page.getByText(/No se pudo verificar Ollama/)).toBeVisible();
-  }
-  expect(embeddings).toBe(0);
-  expect(redirected).toBe(false);
-  await ask(page, '¿Qué mes tuvo más atenciones?');
-  await expect(answer(page)).toContainText('Junio (180)');
-});
-
-if (process.env.RUN_LOCAL_OLLAMA === '1') {
-  test('real local Ollama interprets a synthetic saved section without receiving its data', async ({ page }) => {
-    await saved(page, 'ADMIN');
-    await launch(page).click();
-    const inputs: string[][] = [];
-    const unexpected: string[] = [];
-    page.on('request', req => {
-      if (req.url() === ollama + 'embed') inputs.push(req.postDataJSON().input);
-      if (!['127.0.0.1', 'localhost'].includes(new URL(req.url()).hostname)) unexpected.push(req.url());
-    });
-    await page.getByRole('button', { name: 'Activar Ollama' }).click();
-    await expect(page.getByText('Ollama local · EmbeddingGemma')).toBeVisible({ timeout: 22000 });
-    await ask(page, overview);
-    await expect(answer(page)).toContainText('Resumen de los resultados visibles');
-    await expect(answer(page)).toContainText('100');
-    expect(inputs).toHaveLength(1);
-    const question = 'Explicame este tablero';
-    await ask(page, question);
-    await expect(answer(page)).toContainText('Interpretado por Ollama local');
-    await expect(answer(page)).toContainText('Total de atenciones');
-    await expect(answer(page)).toContainText('100');
-    expect(inputs).toHaveLength(2);
-    expect(inputs[0].join(' ')).not.toMatch(/Total de atenciones|Sin cobertura|Dato individual|100/);
-    expect(inputs[1]).toEqual([question]);
-    expect(unexpected).toEqual([]);
-  });
-}
 
 test('the pilot is hidden from guests', async ({ page }) => {
   await saved(page, 'INVITADO');

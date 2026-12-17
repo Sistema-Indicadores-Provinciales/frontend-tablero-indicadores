@@ -10,31 +10,26 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 2. Probar las consultas de la tabla sin filtros. Si hay dos series posibles, elegir una en **Consultar**.
 3. Cerrar el panel, filtrar solamente enero y volver a abrirlo. El total debe pasar de 860 a 100. La participación sin cobertura debe pasar de 41,86 % a 40 %.
 4. Repetir en modo oscuro y en vista móvil. Probar sin conexión después de cargar la demo.
-5. Para usar el modelo local, elegí **Activar Ollama**. El cálculo local está disponible desde que abrís el asistente.
+5. Escribí «¿Cómo quedó enero respecto de marzo?». La respuesta indica que la pregunta se interpretó en el navegador.
 
 | Consulta de prueba | Respuesta esperada |
 | --- | --- |
 | Dame una mirada general de los indicadores | Resumen de toda la sección con 860 atenciones, aun con el cálculo local y sin activar modelos |
 | ¿Qué mes tuvo más atenciones? | Junio, 180 |
-| ¿En qué mes se tocó techo? | Junio, 180. Con Ollama activo, la respuesta debe indicar que se interpretó con EmbeddingGemma. |
+| ¿En qué mes se tocó techo? | Junio, 180. La respuesta indica que se interpretó en el navegador. |
 | ¿Qué porcentaje de las atenciones corresponde a personas sin cobertura? | 360 de 860, 41,86 % |
 | Compará enero y marzo | De 100 a 150, +50 % |
 | Compará marzo y enero | De 150 a 100, −33,33 % |
 | ¿Cuántas atenciones hubo en diciembre? | Indicar que no figura en la vista |
 | ¿Qué mes tuvo más atenciones sin cobertura? | Evitar cruzar dos desgloses sin información conjunta |
 
-## Probar Ollama en la PC de revisión
+## Modelo integrado en el navegador
 
-1. En la carpeta `sistema`, abrir una terminal de PowerShell y ejecutar `.\Iniciar-Ollama-Local.ps1` si el servicio todavía no está iniciado. Dejarla abierta. La copia portátil, el script y los pesos están fuera de los repositorios. El script no instala programas ni descarga modelos.
-2. En otra terminal del frontend ejecutar `npm run demo:asistente` y abrir [la demo con datos ficticios](http://127.0.0.1:5191/dev/asistente.html). Elegir **Consultar sección** y **Activar Ollama**. Esperar a que se lea **Ollama local · EmbeddingGemma**.
-3. Escribir «Explicame este tablero» y luego «¿Cómo quedó enero respecto de marzo?». Sin filtros deben aparecer el total de 860 y la comparación de 100 a 150, con un aumento del 50 %. Las consultas directas, como «Dame una mirada general de los indicadores», y los botones rápidos se resuelven sin usar el modelo.
-4. **Desactivar IA** vuelve al cálculo integrado. Cerrar el panel descarta las preguntas y la activación. La aplicación no reconecta el modelo por su cuenta.
+El asistente usa un modelo de clasificación entrenado con preguntas ficticias en español. Reconoce pedidos de resumen, máximo, mínimo, comparación, participación y valor. Los pesos cuantizados viajan con el código del panel. Se ejecutan en JavaScript con CPU y el panel queda listo al abrirlo. Las cifras provienen del cálculo sobre los gráficos que ya cargó la sección.
 
-El piloto usa [EmbeddingGemma de 300 millones de parámetros](https://ollama.com/library/embeddinggemma:300m-qat-q4_0) cuantizado, de unos 239 MB, en CPU. La instalación inicial requiere obtener Ollama y los archivos del modelo. Para reproducir la prueba en otro equipo se necesita una copia autorizada de Ollama con `/api/status`, el mismo modelo y una instancia dedicada con `OLLAMA_HOST=127.0.0.1:11439` y `OLLAMA_NO_CLOUD=1`. En revisión se probó la versión 0.40.22. El modelo y la versión del manifiesto se fijan en `src/components/assistant/ollama.ts`.
+El clasificador minificado ocupa unos 15 KB comprimido con gzip. La prueba en Chrome y Edge desactivó la GPU y bloqueó la conexión durante las consultas. En las copias de Salud se repitieron 51 vistas de 23 secciones, con los 166 elementos iniciales y sus verificaciones de filtros. Se usaron resultados de octubre y noviembre de 2026.
 
-Al activar, el navegador envía al servicio de esta PC ejemplos ficticios en español. En las preguntas que requieren interpretación, envía solo el texto de esa pregunta. No adjunta resultados, filas, títulos de gráficos, filtros, credenciales ni historial. Antes de cada envío comprueba el modo sin nube y el identificador SHA-256 del modelo instalado. Rechaza redirecciones. Si falla la verificación o se interrumpe el servicio, el asistente sigue con el cálculo integrado. No deriva consultas a un proveedor externo.
-
-El modelo convierte textos en vectores para reconocer la intención por similitud. No redacta respuestas libres. La aplicación resuelve las operaciones y arma el resumen con cifras de los gráficos accesibles. Una formulación ambigua puede necesitar aclaraciones. El modelo no aprende de las preguntas.
+Para regenerar los pesos, ejecutar `node --experimental-strip-types scripts/train-assistant.mts` desde el frontend. El entrenamiento usa frases versionadas en el script y es reproducible. Una consulta ambigua puede requerir elegir el gráfico o reformular la pregunta.
 
 ## Prueba interna con Salud
 
@@ -73,13 +68,13 @@ En **Consultar**, elegí el título de una tabla o mapa para limitar la consulta
 
 ## Diseño y límites
 
-El motor reconoce expresiones directas y cuenta con un clasificador de vecinos cercanos integrado en la aplicación. Compara grupos de tres caracteres con ejemplos ficticios en castellano. Si hay poca similitud o dos intenciones compiten, pide aclaración. El modelo opcional elegido para esa conversación se consulta antes de recurrir al clasificador integrado para las frases que las reglas directas no resuelven.
+Las expresiones directas se resuelven con las reglas existentes. Para las demás, el modelo estima la intención con palabras y fragmentos de texto. Si la confianza es baja, entran las reglas de similitud con ejemplos locales. Si todavía falta precisión, el asistente pide reformular o elegir un gráfico.
 
 - **Vista autorizada.** En la aplicación real, el botón está limitado al entorno de desarrollo, direcciones de loopback, usuarios ADMIN y secciones guardadas del generador con resultados cargados. El control de interfaz es una restricción del piloto. Los permisos de lectura siguen dependiendo de Analytics. El código de desarrollo queda fuera de la compilación de producción. La demo solo contiene datos de ejemplo.
 - **Insumos.** El asistente lee el resultado de la sección ya disponible en React. No vuelve a consultar la fuente. Usa indicadores numéricos y series de barras, líneas, áreas, tortas y anillos. Admite tablas de resumen y el detalle de mapas agrupados solo con dimensiones habilitadas. No usa coordenadas ni marcadores, filas individuales, columnas adicionales fuera de configuración ni texto libre general. Los valores nulos se mantienen separados de los ceros explícitos. Excluye gráficos con errores o filtros ignorados. Las etiquetas de algunas columnas potencialmente personales se omiten por nombre. Esta heurística no garantiza anonimización.
 - **Cálculos.** El código compara dos etiquetas de una serie en el orden consultado. Muestra variación relativa cuando la base es positiva y la serie no expresa porcentajes. Un máximo corresponde a las categorías visibles y puede incluir «Otros». Los empates se indican. La participación se calcula sobre las porciones de una torta o sobre un grupo explícito de indicadores de Salud cuyo desglose coincide con el total. Si el total es cero o faltan partes, no calcula esa proporción.
 - **Preguntas.** El modo estadístico reconoce un conjunto acotado de preguntas en castellano. Cada consulta es independiente. El resumen se construye con plantillas y muestra las fuentes utilizadas. Ante preguntas ambiguas puede requerir elegir un gráfico. El prototipo no evalúa causas, predice, consulta otras secciones ni puede reconstruir cruces a partir de totales separados. Una interpretación equivocada sigue siendo posible. Verificar la fuente antes de usar un resultado en un informe.
-- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. Las preguntas con indicios de documentos, teléfonos, correos o direcciones web se descartan antes de consultar el modelo. Esta comprobación no detecta todos los datos personales. El chat no guarda preguntas en disco. Su única conexión HTTP es la instancia local de Ollama cuando se activa. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
+- **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. Las preguntas con indicios de documentos, teléfonos, correos o direcciones web se descartan antes de clasificar la consulta. Esta comprobación no detecta todos los datos personales. El chat no guarda preguntas en disco. El asistente procesa preguntas, resultados y filtros en memoria, dentro del navegador. Durante una consulta el asistente no inicia conexiones HTTP. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
 
 ## Validación y pasos para un despliegue futuro
 
@@ -90,12 +85,4 @@ El motor reconoce expresiones directas y cuenta con un clasificador de vecinos c
 | 3. Revisión de confidencialidad | Acordar con responsables qué secciones, dimensiones y niveles de agregación pueden habilitarse. Reemplazar la heurística por una lista explícita permitida, probar sesiones vencidas y revisar tráfico y políticas del navegador. Evaluar aislamiento adicional respecto de scripts de terceros. |
 | 4. Decisión de publicación | Requiere aprobación expresa. Mantener apagado por defecto, definir el grupo piloto, validar roles y revocaciones y preparar desactivación inmediata. No habilitar la demo ni el servidor de desarrollo en la red institucional. |
 
-Por defecto, los casos de navegador usan datos sintéticos y simulan disponibilidad y respuestas del modelo. Con Ollama iniciado, se puede incluir una prueba de una sección ficticia con el servicio real desde PowerShell en el frontend.
-
-```powershell
-$env:RUN_LOCAL_OLLAMA = '1'
-npm run test:browser -- assistant.spec.ts assistant-analysis.spec.ts assistant-aggregates.spec.ts
-Remove-Item Env:RUN_LOCAL_OLLAMA
-```
-
-El resultado de estas pruebas no acredita que el uso institucional esté aprobado.
+Las pruebas usan datos ficticios. Incluyen inferencia con la conexión desactivada, cálculo con filtros activos y revocación de acceso a una sección guardada simulada.
