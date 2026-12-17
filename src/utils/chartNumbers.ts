@@ -22,6 +22,18 @@ export function indicatorFormatField(config: ChartConfig): string {
   return config.indicator_lookup?.column || config.y_col || config.count_col || 'Registros';
 }
 
+export function indicatorText(value: number | null, config: ChartConfig) {
+  if (value == null) return 'Sin datos';
+  const explicit = chartNumberText(value, config.number_formats?.[indicatorFormatField(config)]);
+  if (explicit != null) return explicit;
+  const digits = config.indicator_decimals;
+  const percent = config.value_format === 'percent' || config.value_format === 'percent_points';
+  const formatted = percent
+    ? (value * (config.value_format === 'percent' ? 100 : 1)).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' %'
+    : value.toLocaleString('es-AR', digits == null ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return formatted + (config.indicator_suffix || '');
+}
+
 export function plotlyNumberAxis(presentation: NumberPresentation) {
   const decimals = (presentation.group_digits ? ',' : '') + '.' + presentation.digits;
   return {

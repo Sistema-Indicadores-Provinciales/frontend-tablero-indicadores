@@ -3,6 +3,7 @@ import React from "react";
 import { Box } from "@mui/material";
 
 interface Props {
+    widgetId?: string;
     colSpan?: number;
     rowSpan?: number;
     minHeight?: number;
@@ -10,13 +11,14 @@ interface Props {
 }
 
 const DashboardItem: React.FC<Props> = ({
+    widgetId,
     colSpan = 12,
     rowSpan = 1,
     minHeight,
     children,
 }) => {
     return (
-        <Box
+        <Box data-widget-id={widgetId}
             sx={{
                 gridColumn: `span ${colSpan}`,
                 gridRow: `span ${rowSpan}`,

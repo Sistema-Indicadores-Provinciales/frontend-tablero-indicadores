@@ -4,7 +4,7 @@ import type EChartsReact from 'echarts-for-react';
 import { ChartConfig, ChartData, ColumnAliases, Scalar, Widget } from 'types/Generator';
 import { useChartTheme } from 'utils/charts/chartTheme';
 import { columnLabel } from 'utils/generatorConfig';
-import { chartNumberText, indicatorFormatField, plotlyNumberAxis, seriesNumberText } from 'utils/chartNumbers';
+import { chartNumberText, indicatorText, plotlyNumberAxis, seriesNumberText } from 'utils/chartNumbers';
 const Plot = lazy(() => import('react-plotly.js'));
 const ECharts = lazy(() => import('echarts-for-react'));
 const MapsChart = lazy(() => import('components/graphics/MapsChart'));
@@ -87,10 +87,7 @@ export default function GeneratorChart({ widget, result, showIndicatorTitle = tr
   }
   if (kind === 'indicator') {
     const value = result.datasets[0]?.data[0] ?? (widget.config.indicator_empty === 'zero' ? 0 : null);
-    const decimals = widget.config.indicator_decimals;
-    const formatted = value == null ? undefined : percentage ? metricValue(value) : value.toLocaleString('es-AR', decimals == null ? undefined : { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-    const explicit = chartNumberText(value, formats?.[indicatorFormatField(widget.config)]);
-    return <div className="generator-indicator"><strong>{explicit ?? (formatted == null ? 'Sin datos' : `${formatted}${widget.config.indicator_suffix || ''}`)}</strong>{showIndicatorTitle && <span>{widget.title}</span>}</div>;
+    return <div className="generator-indicator"><strong>{indicatorText(value, widget.config)}</strong>{showIndicatorTitle && <span>{widget.title}</span>}</div>;
   }
   if (!result.datasets.length) return <p>No hay datos para los filtros seleccionados.</p>;
   let labels = result.labels.map(v => v == null ? 'Sin dato' : v);

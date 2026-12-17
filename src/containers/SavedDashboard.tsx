@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Assistant from 'components/assistant/Pilot';
 import { Link } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { isAxiosError } from 'axios';
@@ -62,6 +63,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
     columns.includes(column) && selection.values.length,
   )));
   const activeFilters = useMemo<SectionFilters>(() => JSON.parse(filterSignature), [filterSignature]);
+  const loadedId = workspace?._id;
   // A failed refresh can keep the current view, but never reuse figures for different filters.
   const hasCurrentResults = lastRender?.signature === filterSignature;
   const results = hasCurrentResults ? lastRender.widgets : {};
@@ -131,8 +133,8 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
   }, [connectionVersion]);
 
   useEffect(() => {
-    if (workspace) void renderSection(activeFilters);
-  }, [workspace?._id, filterSignature, googleToken, connectionVersion, renderSection]);
+    if (loadedId) void renderSection(activeFilters);
+  }, [loadedId, activeFilters, connectionVersion, renderSection]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -161,5 +163,8 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       <p className="generator-hint">Si la hoja necesita autorización, administrá tu <button type="button" onClick={() => openGoogleAccount(true)}>Cuenta de Google</button> desde el menú del usuario.</p>}
     {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={error && !hasCurrentResults ? {} : filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
     {(!error || hasCurrentResults) && <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />}
+    <Assistant ready={!busy && !error && widgets.length > 0 && Object.keys(results).length > 0}
+      revision={JSON.stringify([connectionVersion, filterSignature, requestVersion.current])}
+      title={title} widgets={widgets} results={results} filters={activeFilters} aliases={workspace?.column_aliases} />
   </main>;
 }
