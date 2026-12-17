@@ -11,6 +11,7 @@ import Dropdown from "../../components/ui/Dropdown";
 import { Box, Button } from "@mui/material";
 import LineChartPlotly from "components/graphics/LineChartPlotly";
 import BarChartPlotly from "components/graphics/BarChartPlotly";
+import Assistant from "components/assistant/Pilot";
 
 const FILENAME = "BD ECONOMIA - COPARTICIPACION.xlsx";
 const SHEET_PRINCIPAL = "CFI Y TOTALES - FSA";
@@ -43,11 +44,11 @@ const Coparticipacion: React.FC = () => {
   const [tipoVariacion, setTipoVariacion] = useState<string>("VARIACIÓN INTERANUAL", );
   const [libreria, setLibreria] = useState<"Plotly" | "ECharts">("Plotly");
 
-  const tiposVariacion = dataVar
+  const tiposVariacion = React.useMemo(() => dataVar
     ? [...new Set(dataVar.data.map((row) => String(row["TIPO VARIACION"])))]
         .sort()
         .map((v) => ({ value: v, label: v }))
-    : [];
+    : [], [dataVar]);
 
   // Sincroniza el default cuando llegan los datos
   useEffect(() => {
@@ -55,7 +56,7 @@ const Coparticipacion: React.FC = () => {
       const existe = tiposVariacion.some((t) => t.value === tipoVariacion);
       if (!existe) setTipoVariacion(String(tiposVariacion[0].value));
     }
-  }, [tiposVariacion.length]);
+  }, [tipoVariacion, tiposVariacion]);
 
   if (error || errorVar) return <p role="alert">{error || errorVar}</p>;
   if (loading || loadingVar) return <p>Cargando datos...</p>;
@@ -158,7 +159,7 @@ const Coparticipacion: React.FC = () => {
                 </Button>
             </Box>
         </DashboardItem>
-        <DashboardItem colSpan={6} minHeight={400}>
+        <DashboardItem widgetId="cfi-pesos" colSpan={6} minHeight={400}>
             {libreria === "ECharts"
                 ? <LineChart
                     legendPosition={"top-center"}
@@ -178,7 +179,7 @@ const Coparticipacion: React.FC = () => {
             }
         </DashboardItem>
 
-        <DashboardItem colSpan={6} minHeight={400}>
+        <DashboardItem widgetId="cfi-usd" colSpan={6} minHeight={400}>
             {libreria === "ECharts"
                 ? <LineChart
                     legendPosition={"top-center"}
@@ -192,7 +193,7 @@ const Coparticipacion: React.FC = () => {
             }
         </DashboardItem>
 
-        <DashboardItem colSpan={12} minHeight={400}>
+        <DashboardItem widgetId="cfi-variacion" colSpan={12} minHeight={400}>
             {libreria === "ECharts"
                 ? <BarChart
                     legendPosition="top-center"
@@ -206,6 +207,14 @@ const Coparticipacion: React.FC = () => {
                 : <BarChartPlotly series={seriesVariacion} xLabel="Mes" yLabel="Variación" title={`${tipoVariacion} por provincia y mes`} />
             }
         </DashboardItem>
+        {import.meta.env.DEV && <Assistant key={JSON.stringify([filters, tipoVariacion, libreria])}
+            title="Coparticipación · CFI y totales"
+            coparticipacion={{
+              pesos: seriesTotal, usd: seriesUSD, variations: seriesVariacion, variation: tipoVariacion,
+              province: String(filters.PROVINCIA), year: String(añoSeleccionado),
+              months: availableOptions.MES.filter(o => mesesSeleccionados.includes(o.value)).map(o => o.label),
+              library: libreria,
+            }} />}
     </DashboardLayout>
   );
 };

@@ -11,6 +11,9 @@ const dimensions = new Set([
   'localidad', 'localizacion', 'tipo', 'ano', 'mes', 'organismo', 'categoria', 'efector',
   'lugar de coordinacion', 'rango etario', 'distrito', 'adscripto a', 'area programatica',
   'obrasocial', 'obra social', 'departamento', 'provincia', 'region', 'vacuna', 'dosis',
+  'nivel', 'nivel educativo', 'modalidad', 'curso', 'ciclo', 'gestion', 'ambito', 'sector', 'delegacion zonal',
+  'delegacionzonal', 'tipo de indicador', 'nivel de desempeno', 'indicador', 'area', 'genero', 'estado',
+  'jurisdiccion', 'programa', 'municipio', 'trimestre', 'semestre', 'periodo', 'tipo de intervencion',
 ]);
 
 function cell(value: Scalar, column: string, widget: Widget) {

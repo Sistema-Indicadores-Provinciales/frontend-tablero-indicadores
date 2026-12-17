@@ -31,6 +31,32 @@ El clasificador minificado ocupa unos 15 KB comprimido con gzip. La prueba en Ch
 
 Para regenerar los pesos, ejecutar `node --experimental-strip-types scripts/train-assistant.mts` desde el frontend. El entrenamiento usa frases versionadas en el script y es reproducible. Una consulta ambigua puede requerir elegir el gráfico o reformular la pregunta.
 
+## Coparticipación y secciones del generador
+
+Como administrador, abrí **Economía → Coparticipación → Consultar sección**. Se usan las series que alimentan los tres gráficos en Plotly o ECharts. Al cambiar de biblioteca o de filtros, se descarta la conversación. El asistente sigue los filtros de la sección. Ocultar una traza desde la leyenda o cambiar el zoom no filtra las series de origen.
+
+| Consulta | Qué verificar |
+| --- | --- |
+| ¿Cuánto fue el CFI en pesos en enero? | La serie CFI en millones de pesos para la provincia y el año elegidos. |
+| Compará las transferencias en dólares de enero y marzo | La serie de transferencias totales en miles de USD, en el orden consultado. |
+| ¿Qué provincia tuvo la mayor variación en enero? | Comparar solo el mes y tipo de variación visibles, incluso cuando hay empates. |
+| Compará la variación de Formosa y Chaco en enero | Mostrar ambas tasas publicadas. Si falta una, indicar que no se puede comparar. |
+
+El año y los meses intervienen en ambas hojas. Provincia y categoría se aplican a los importes. El tipo de variación se aplica al gráfico de provincias. Para comparar provincias, elegí **Toda la sección**. Si una pregunta admite más de una serie, el selector permite elegir la que corresponde. En Plotly se indica también el valor decimal del eje de variación.
+
+En Educación, probá una tasa por año, una tabla de matrícula por nivel y un mapa de calor por curso. El panel conserva las unidades publicadas y distingue cada serie de un mismo gráfico. Las tablas de resumen solo admiten dimensiones habilitadas. Las filas individuales, los mapas de marcadores sin agregación, los histogramas, la dispersión y los diagramas de caja se excluyen del análisis.
+
+### Alcance de la revisión local del 17 de diciembre de 2026
+
+| Origen | Prueba realizada |
+| --- | --- |
+| Coparticipación | Excel local en la página de Economía. 95 consultas en nueve vistas con cambios de año, mes, categoría, provincia, tipo de variación, biblioteca y restablecimiento. Se cotejaron 136 extremos y 86 puntos de las series de Plotly. |
+| Educación y Gobierno | 18 casos de Educación y 6 de Gobierno construidos con archivos locales y el motor de Analytics. 68 elementos iniciales, 70 vistas, 23 cambios de filtro y 23 restablecimientos. Los diseños de prueba no reproducen la configuración de cada sección desplegada. |
+| Salud | 51 vistas de las 23 secciones con copias locales. |
+| Otros tableros | Se simularon SETIC y seis tableros sin copias locales, incluidos Ciencia y Tecnología, Obras Públicas, Equipamiento Médico, Administración Pública, Pensiones y Medicina Nuclear. Cada caso incluyó un contador, una tabla, dos gráficos y tres vistas (inicial, filtrada y restablecida). Falta contrastarlos con sus configuraciones y datos reales. |
+
+Se bloquearon las salidas externas y se desactivó la red durante las consultas. Las pruebas con archivos locales se hicieron fuera del repositorio. La suite versionada reproduce los escenarios con datos ficticios.
+
 ## Prueba interna con Salud
 
 En el entorno de revisión de Salud, abrir la sección con un usuario ADMIN y pulsar **Consultar sección**. Cuando hay más de tres resultados, el resumen presenta primero tres de ellos. Da prioridad al total, a una serie temporal y a otro gráfico de categorías cuando existen. El desplegable permite consultar todas las demás series con sus enlaces. Las acciones de máximo, mínimo y comparación indican qué gráfico se usa.
@@ -70,8 +96,8 @@ En **Consultar**, elegí el título de una tabla o mapa para limitar la consulta
 
 Las expresiones directas se resuelven con las reglas existentes. Para las demás, el modelo estima la intención con palabras y fragmentos de texto. Si la confianza es baja, entran las reglas de similitud con ejemplos locales. Si todavía falta precisión, el asistente pide reformular o elegir un gráfico.
 
-- **Vista autorizada.** En la aplicación real, el botón está limitado al entorno de desarrollo, direcciones de loopback, usuarios ADMIN y secciones guardadas del generador con resultados cargados. El control de interfaz es una restricción del piloto. Los permisos de lectura siguen dependiendo de Analytics. El código de desarrollo queda fuera de la compilación de producción. La demo solo contiene datos de ejemplo.
-- **Insumos.** El asistente lee el resultado de la sección ya disponible en React. No vuelve a consultar la fuente. Usa indicadores numéricos y series de barras, líneas, áreas, tortas y anillos. Admite tablas de resumen y el detalle de mapas agrupados solo con dimensiones habilitadas. No usa coordenadas ni marcadores, filas individuales, columnas adicionales fuera de configuración ni texto libre general. Los valores nulos se mantienen separados de los ceros explícitos. Excluye gráficos con errores o filtros ignorados. Las etiquetas de algunas columnas potencialmente personales se omiten por nombre. Esta heurística no garantiza anonimización.
+- **Vista autorizada.** En la aplicación real, el botón está limitado al entorno de desarrollo, direcciones de loopback y usuarios ADMIN de Coparticipación y secciones guardadas del generador con resultados cargados. El control de interfaz es una restricción del piloto. Los permisos de lectura siguen dependiendo de Analytics. El código de desarrollo queda fuera de la compilación de producción. La demo solo contiene datos de ejemplo.
+- **Insumos.** El asistente lee el resultado de la sección ya disponible en React. No vuelve a consultar la fuente. Usa indicadores numéricos y series de barras, líneas, áreas, tortas, anillos y mapas de calor. Admite tablas de resumen y el detalle de mapas agrupados solo con dimensiones habilitadas. No usa coordenadas ni marcadores, filas individuales, columnas adicionales fuera de configuración ni texto libre general. Los valores nulos se mantienen separados de los ceros explícitos. Excluye gráficos con errores o filtros ignorados. Las etiquetas de algunas columnas potencialmente personales se omiten por nombre. Esta heurística no garantiza anonimización.
 - **Cálculos.** El código compara dos etiquetas de una serie en el orden consultado. Muestra variación relativa cuando la base es positiva y la serie no expresa porcentajes. Un máximo corresponde a las categorías visibles y puede incluir «Otros». Los empates se indican. La participación se calcula sobre las porciones de una torta o sobre un grupo explícito de indicadores de Salud cuyo desglose coincide con el total. Si el total es cero o faltan partes, no calcula esa proporción.
 - **Preguntas.** El modo estadístico reconoce un conjunto acotado de preguntas en castellano. Cada consulta es independiente. El resumen se construye con plantillas y muestra las fuentes utilizadas. Ante preguntas ambiguas puede requerir elegir un gráfico. El prototipo no evalúa causas, predice, consulta otras secciones ni puede reconstruir cruces a partir de totales separados. Una interpretación equivocada sigue siendo posible. Verificar la fuente antes de usar un resultado en un informe.
 - **Confidencialidad.** Se conservan hasta diez intercambios en memoria. Al cerrar el panel, cambiar de gráfico en el selector, cambiar de sección o actualizar filtros y resultados se descarta el historial. Se ocultan los valores de los filtros cuyo nombre o alias indica que pueden identificar personas. Las preguntas con indicios de documentos, teléfonos, correos o direcciones web se descartan antes de clasificar la consulta. Esta comprobación no detecta todos los datos personales. El chat no guarda preguntas en disco. El asistente procesa preguntas, resultados y filtros en memoria, dentro del navegador. Durante una consulta el asistente no inicia conexiones HTTP. La demo tiene una política que limita conexiones a recursos locales. En la aplicación habitual siguen existiendo las conexiones de autenticación, datos, mapas y demás servicios previos. El piloto no convierte todo el sistema en una aplicación sin conexión. Evitar nombres, documentos y otros datos identificatorios en preguntas. Revisar extensiones, teclado, políticas de navegador y scripts de terceros antes de probar con información reservada.
@@ -80,7 +106,7 @@ Las expresiones directas se resuelven con las reglas existentes. Para las demás
 
 | Etapa | Alcance y condición para avanzar |
 | --- | --- |
-| 1. Demo local | Comprobar cifras, filtros, fuentes, estados incompletos y funcionamiento offline con datos ficticios. Ejecutar `npm run test:browser -- assistant.spec.ts assistant-analysis.spec.ts assistant-aggregates.spec.ts`, `npm run test:browser` y `npm run build`. |
+| 1. Demo local | Comprobar cifras, filtros, fuentes, estados incompletos y funcionamiento offline con datos ficticios. Ejecutar `npm run test:browser -- assistant`, `npm run test:browser` y `npm run build`. |
 | 2. Prueba interna | Verificar el modelo local real en un equipo compatible y administrado. Usar una base separada con información de prueba autorizada. Comparar resultados por sección con los gráficos y registrar los casos no resueltos sin guardar consultas reales. |
 | 3. Revisión de confidencialidad | Acordar con responsables qué secciones, dimensiones y niveles de agregación pueden habilitarse. Reemplazar la heurística por una lista explícita permitida, probar sesiones vencidas y revisar tráfico y políticas del navegador. Evaluar aislamiento adicional respecto de scripts de terceros. |
 | 4. Decisión de publicación | Requiere aprobación expresa. Mantener apagado por defecto, definir el grupo piloto, validar roles y revocaciones y preparar desactivación inmediata. No habilitar la demo ni el servidor de desarrollo en la red institucional. |

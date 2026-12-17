@@ -8,28 +8,32 @@ import Arrow from '@mui/icons-material/ArrowOutwardRounded';
 import { analyze, interpret, respond, sensitiveQuestion, temporalSeries, type Answer, type View } from './analysis';
 import { classifyInBrowser } from './browserModel';
 import { classifyExamples } from './examples';
+import { analyzeCfi, respondCfi, type CfiView } from './coparticipacion';
 import './assistant.css';
 
-type Props = View & { title: string };
+type Props = (View | { coparticipacion: CfiView }) & { title: string };
 type Exchange = { id: number; question: string; answer: Answer; method?: string };
 
 export default function SectionAssistant(props: Props) {
   const [open, setOpen] = useState(false);
   return createPortal(open
-    ? <Conversation {...props} onClose={() => setOpen(false)} />
+    ? <Conversation view={props} onClose={() => setOpen(false)} />
     : <button className="local-assistant-launch" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
         <Insights /> Consultar sección
       </button>, document.body);
 }
 
-function Conversation({ title, widgets, filters, results, aliases, onClose }: Props & { onClose: () => void }) {
+function Conversation({ view, onClose }: { view: Props; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const nextId = useRef(0);
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState<Exchange[]>([]);
   const [selected, setSelected] = useState('');
-  const context = useMemo(() => analyze({ widgets, results, filters, aliases }), [widgets, results, filters, aliases]);
+  const context = useMemo(() => 'coparticipacion' in view
+    ? analyzeCfi(view.coparticipacion)
+    : { ...analyze(view), kind: 'saved' as const, sources: view.widgets.map(({ id, title }) => ({ id, title })) }, [view]);
+  const widgets = context.sources;
   const focus = selected ? context.series[Number(selected)] : undefined;
   const sample = focus ?? context.series.find(temporalSeries)
     ?? context.series.find(s => s.kind !== 'counter' && s.points.length > 1);
@@ -58,7 +62,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
   }, [history]);
 
   function goTo(id: string) {
-    const element = Array.from(document.querySelectorAll<HTMLElement>('.saved-dashboard [data-widget-id]'))
+    const element = Array.from(document.querySelectorAll<HTMLElement>('[data-widget-id]'))
       .find(node => node.dataset.widgetId === id);
     onClose();
     element?.scrollIntoView({ block: 'center' });
@@ -79,7 +83,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
       }
     }
     const scope = quick && quickActions.includes(text) && sample ? String(context.series.indexOf(sample)) : selected;
-    const answer = respond(text, context, scope, inferred);
+    const answer = context.kind === 'cfi' ? respondCfi(text, context, scope, inferred) : respond(text, context, scope, inferred);
     const id = nextId.current++;
     const entry = { id, question: sensitive ? 'Consulta con posibles datos personales' : text, answer, method };
     setHistory(previous => [...previous.slice(-9), entry]);
@@ -107,7 +111,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
     onCancel={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }}>
     <div className="assistant-panel">
       <header>
-        <div><small><Insights fontSize="small" /> ASISTENTE LOCAL</small><h2 id="assistant-title">{title}</h2></div>
+        <div><small><Insights fontSize="small" /> ASISTENTE LOCAL</small><h2 id="assistant-title">{view.title}</h2></div>
         <button type="button" aria-label="Cerrar y borrar la conversación" onClick={onClose}><Close /></button>
       </header>
       <div className="assistant-scope">
@@ -118,6 +122,7 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
           </select>
         </label>
         <div className="assistant-filters">{context.filters.length ? context.filters.join('  ·  ') : 'Sin filtros de sección'}</div>
+        {context.kind === 'cfi' && <div className="assistant-filters">Provincia y categoría solo filtran los importes. La variación compara provincias.</div>}
         {focus?.kind === 'detail' && <div className="assistant-filters">
           {focus.seriesName?.startsWith('Detalle del mapa') ? 'Uso el detalle completo del mapa, incluso los grupos sin punto.' :
             'Uso todas las páginas de la tabla agrupada.'} Comparo cada grupo por separado.
@@ -128,7 +133,9 @@ function Conversation({ title, widgets, filters, results, aliases, onClose }: Pr
         {!history.length && <div className="assistant-intro">
           <Insights fontSize="large" />
           <h3>¿Qué querés saber?</h3>
-          <p>{focus?.kind === 'note' ? focus.description : context.series.length ? 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.' : 'No hay resultados compatibles. Revisá los filtros de la sección.'}</p>
+          <p>{focus?.kind === 'note' ? focus.description : !context.series.length ? 'No hay resultados compatibles. Revisá los filtros de la sección.'
+            : context.kind === 'cfi' && !focus ? 'Para consultar importes, indicá la categoría y la moneda. Para comparar provincias, preguntá cuál tuvo la mayor variación en un mes visible.'
+            : 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.'}</p>
           <div className="assistant-privacy"><Shield fontSize="small" /> <span>Las preguntas se procesan en este equipo y se borran al cerrar. Evitá incluir datos personales.</span></div>
         </div>}
         {history.map(({ id, question: text, answer, method }) => <article key={id}>

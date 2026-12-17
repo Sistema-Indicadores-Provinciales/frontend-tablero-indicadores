@@ -45,7 +45,7 @@ function extract(widget: Widget, view: View): Series[] {
   if (!data.filtered_rows) return [];
   if (kind === 'table' || kind === 'map') return groupedResults(widget, data, view.aliases);
   if (id === 'pdet-profesionales') return professionalSummary(widget, data);
-  if (!['bar', 'horizontal', 'line', 'area', 'pie', 'donut', 'stacked'].includes(kind)) return [];
+  if (!['bar', 'horizontal', 'line', 'area', 'pie', 'donut', 'stacked', 'heatmap'].includes(kind)) return [];
   // Avoid repeating potentially identifying labels, even in a local summary.
   if ([config.x_col, config.group_col].some(col => col && privateField(col, view.aliases))) return [];
   const pie = kind === 'pie' || kind === 'donut';
@@ -61,9 +61,11 @@ function extract(widget: Widget, view: View): Series[] {
       return [{ value, text, label: chartNumberText(label, config.number_formats?.[config.x_col]) ?? String(label ?? 'Sin dato') }];
     });
     if (!points.length) return [];
-    const metric = columnLabel(d.metric || d.label, view.aliases);
+    const metric = config.group_col && !d.metric ? seriesNumberText(d.label, config.number_formats?.[config.group_col])
+      : columnLabel(d.metric || d.label, view.aliases);
     const name = d.group == null ? metric : metric + ' · ' + seriesNumberText(d.group, config.number_formats?.[config.group_col]);
-    return [{ id, title: series.length > 1 ? title + ' · ' + name : title, seriesName: series.length > 1 ? name : undefined, kind: pie ? 'pie' : 'series',
+    const showName = series.length > 1 || !!config.group_col;
+    return [{ id, title: showName ? title + ' · ' + name : title, seriesName: showName ? name : undefined, kind: pie ? 'pie' : 'series',
       dimension: columnLabel(config.x_col, view.aliases), points, percent, incomplete: points.length !== data.labels.length }];
   });
 }
@@ -90,7 +92,7 @@ export function interpret(q: string): Intent {
   if (/\b(maxim[oa]s?|mayor\w*|mas|alto|alta|pico|lider\w*|superior|quedo (?:en (?:el )?primer lugar|primer[oa]))\b/.test(text)) return 'maximo';
   if (/\b(minim[oa]s?|menor\w*|menos|bajo|baja|inferior|quedo (?:en (?:el )?ultimo lugar|ultim[oa]))\b/.test(text)) return 'minimo';
   if (/\b(positividad|barrios trabajados|que barrios|cual es la cobertura|cual es la poblacion|por profesional)\b/.test(text)) return 'valor';
-  if (/\b(total\w*|cuant\w*|valor\w*|cantidad\w*|cifra\w*|numero|dato|que (?:se )?(?:marco|registro))\b/.test(text)) return 'valor';
+  if (/\b(total\w*|cuant\w*|valor\w*|cantidad\w*|cifra\w*|numero|dato|tasa|matricula|que (?:se )?(?:marco|registro))\b/.test(text)) return 'valor';
   return 'desconocido';
 }
 
@@ -313,7 +315,7 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (/\bdistritos?\b/.test(q) && all.some(s => staffCounters.includes(s.id)) &&
       !(selected && scope[0]?.kind === 'detail' && (intent === 'resumen' || intent === 'comparar')))
     return staffDistrict(q, intent, scope);
-  if (periods.length && intent !== 'comparar' && intent !== 'valor')
+  if (periods.length && intent !== 'comparar' && intent !== 'valor' && intent !== 'porcentaje')
     return answer('Para limitar el análisis a ese período, aplicá el filtro de la sección.');
   if (!periods.length) {
     const card = publishedCard(q, intent, scope);
@@ -373,7 +375,12 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
     return answer(s.kind === 'detail' ? 'Entre los grupos del detalle' : 'Entre las categorías visibles',
       [finding(s, extremeText(target, intent === 'maximo') + missingNote(s))]);
   }
-  if (intent === 'porcentaje') return share(s, all, matched, q);
+  if (intent === 'porcentaje') {
+    if (s.percent && matched.length && matched.length <= 5 && s.kind !== 'counter' && s.kind !== 'pie')
+      return answer('Porcentajes publicados', matched.map(p => finding(s, p.label + ' · ' + p.text)));
+    if (periods.length) return answer('Para calcular una participación de ese período, aplicá el filtro de la sección.');
+    return share(s, all, matched, q);
+  }
   if (intent === 'comparar') {
     if (matched.length !== 2 || normalize(matched[0].label) === normalize(matched[1].label))
       return answer('Indicá dos categorías de la misma serie, por ejemplo «Compará enero y marzo».');
