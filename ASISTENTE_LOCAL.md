@@ -23,6 +23,14 @@ Desde la carpeta del frontend, con las dependencias del proyecto instaladas, eje
 | ¿Cuántas atenciones hubo en diciembre? | Indicar que no figura en la vista |
 | ¿Qué mes tuvo más atenciones sin cobertura? | Evitar cruzar dos desgloses sin información conjunta |
 
+## Consultas por año en Mortalidad infantil
+
+Desde **Toda la sección**, probá «Compará marzo y abril». Si el año está en la leyenda, cada serie se compara por separado, en el orden en que pediste los meses. Podés precisar el año en la pregunta o en los filtros. Un mes faltante queda fuera de la comparación. Si el primer valor es cero, se muestran las dos cantidades y se omite la variación relativa.
+
+Para «¿En qué año la tasa fue más alta y cuál fue la causa?», la tasa por mil se toma de **Principales indicadores sanitarios**. La causa más frecuente se busca en la tabla de defunciones infantiles de ese año. Una frecuencia por sí sola no explica el aumento de una tasa. Si varios años empatan, elegí uno en el filtro para ver sus causas. Los filtros de distrito, mes y otros desgloses impiden usar una tasa provincial anual.
+
+Al cargar la vista, el sistema comprueba el rol ADMIN y el acceso a ambas secciones. Solo en ese caso prepara la referencia anual mediante las lecturas habituales de Analytics. Puede hacer una segunda lectura de la misma versión de Mortalidad infantil filtrada al año con mayor tasa. Estas lecturas se preparan independientemente del chat. Las fuentes de Google mantienen su conexión habitual con el sistema. El navegador calcula la respuesta sin enviar el texto de la pregunta ni los resultados a un servicio de IA.
+
 ## Modelo integrado en el navegador
 
 El asistente usa un modelo de clasificación entrenado con preguntas ficticias en español. Reconoce pedidos de resumen, máximo, mínimo, comparación, participación y valor. Los pesos cuantizados viajan con el código del panel. Se ejecutan en JavaScript con CPU y el panel queda listo al abrirlo. Las cifras provienen del cálculo sobre los gráficos que ya cargó la sección.
@@ -43,6 +51,8 @@ Como administrador, abrí **Economía → Coparticipación → Consultar secció
 | Compará la variación de Formosa y Chaco en enero | Mostrar ambas tasas publicadas. Si falta una, indicar que no se puede comparar. |
 
 El año y los meses intervienen en ambas hojas. Provincia y categoría se aplican a los importes. El tipo de variación se aplica al gráfico de provincias. Para comparar provincias, elegí **Toda la sección**. Si una pregunta admite más de una serie, el selector permite elegir la que corresponde. En Plotly se indica también el valor decimal del eje de variación.
+
+La versión de Coparticipación guardada con el generador usa el mismo criterio cuando están presentes los tres gráficos mensuales de importes en pesos, importes en USD y variación por provincia, con una provincia y un tipo de variación elegidos. Los resultados mantienen los formatos de cada gráfico. Si una serie ignora un filtro común como el año, se omite.
 
 En Educación, probá una tasa por año, una tabla de matrícula por nivel y un mapa de calor por curso. El panel conserva las unidades publicadas y distingue cada serie de un mismo gráfico. Las tablas de resumen solo admiten dimensiones habilitadas. Las filas individuales, los mapas de marcadores sin agregación, los histogramas, la dispersión y los diagramas de caja se excluyen del análisis.
 

@@ -180,3 +180,76 @@ test('the role stored in the browser cannot enable the assistant when the server
   await verified;
   await expect(launch(page)).toHaveCount(0);
 });
+
+test('infant mortality uses the authorized rate and the causes filtered to its year, offline', async ({ page, context }) => {
+  const board = { _id: 'b', keyname: 'salud', name: 'Salud', show: true, sections: [
+    { _id: 'a', keyname: 'mortalidad-infantil', name: 'Mortalidad infantil', show: true, workspaceId: 'inf' },
+    { _id: 'b', keyname: 'tasas-generales', name: 'Principales indicadores sanitarios', show: true, workspaceId: 'rates' },
+  ] };
+  const widgets = [
+    { id: 'inf-meses', title: 'Mortalidad infantil por mes', width: 6, library: 'ECharts',
+      config: { chart_type: 'bar', aggregation: 'sum', x_col: 'Mes', group_col: 'AÑO', y_col: 'VALOR', filters: {} } },
+    { id: 'inf-causas', title: 'Causas de defunción infantil', width: 6, library: 'ECharts',
+      config: { chart_type: 'table', table_mode: 'summary', x_col: 'CAUSAS DE DEFUNCION INFANTIL', y_col: 'VALOR', aggregation: 'sum', filters: {} } },
+  ];
+  const workspace = { _id: 'inf', name: 'Mortalidad infantil', source_id: 'local', source_kind: 'upload', can_edit: false, widgets, filter_columns: ['AÑO'] };
+  let canRead = true;
+  let reads = 0;
+  const yearQueries: unknown[] = [];
+  await page.addInitScript(() => localStorage.setItem('user', JSON.stringify({
+    _id: 'demo', username: 'Demo', profileType: 'ADMIN', access_token: 'test',
+  })));
+  await page.route(url => ['3000', '8000'].includes(url.port) || /^\/(api|analytics)\//.test(url.pathname), route => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/(api|analytics)(?=\/)/, '');
+    let json: unknown = { data: [] };
+    if (path === '/user') json = { data: { _id: 'demo', profileType: 'ADMIN' } };
+    if (path === '/dashboard/get-all') json = { data: [board] };
+    if (path === '/user/my-dashboards') json = { data: [{ ...board, sections: canRead ? ['mortalidad-infantil', 'tasas-generales'] : ['mortalidad-infantil'] }] };
+    if (path.endsWith('/inf/view')) json = workspace;
+    if (path.endsWith('/rates/render')) {
+      reads++;
+      json = { workspace: { _id: 'rates', widgets: [{ id: 'tasas-1', config: { x_col: 'AÑO', y_col: 'TASA DE MORTALIDAD INFANTIL' } }] },
+        widgets: { 'tasas-1': { data: { filtered_rows: 2, labels: [2024, 2025], datasets: [{ label: 'Tasa', data: [12.5, 9] }] } } } };
+    }
+    if (path.endsWith('/inf/render')) {
+      const request = route.request().postDataJSON();
+      const filtered = !!request.filters['AÑO'];
+      if (filtered) yearQueries.push(request);
+      json = { workspace, snapshot_id: 'same', filter_options: { 'AÑO': { values: ['2024.0', '2025.0'], total: 2 } },
+        widgets: {
+          'inf-meses': { data: { labels: ['Marzo', 'Abril'], datasets: [{ label: '2025.0', data: [18, 11] }, { label: '2024.0', data: [5, 3] }], filtered_rows: 4, warnings: [] } },
+          'inf-causas': { data: { labels: [], datasets: [], filtered_rows: 2, warnings: [], columns: ['CAUSAS DE DEFUNCION INFANTIL', 'VALOR'],
+            records: [{ 'CAUSAS DE DEFUNCION INFANTIL': 'Grupo A', VALOR: filtered ? 1 : 25 },
+              { 'CAUSAS DE DEFUNCION INFANTIL': 'Grupo B', VALOR: filtered ? 7 : 12 }] } },
+        } };
+    }
+    return route.fulfill({ json });
+  });
+  const query = 'en que año la tasa fue mas alta y cual fue la causa';
+  await page.goto('/salud/mortalidad-infantil');
+  await launch(page).click();
+  await expect.poll(() => yearQueries).toEqual([{ filters: { 'AÑO': ['2024.0'] }, snapshot_id: 'same' }]);
+  const requests: string[] = [];
+  const capture = () => requests.push('request');
+  page.on('request', capture);
+  await context.setOffline(true);
+  try {
+    await ask(page, query);
+    await expect(answer(page)).toContainText('12,5 ‰ en 2024');
+    await expect(answer(page)).toContainText('Grupo B (7)');
+    await expect(answer(page)).not.toContainText('Grupo A');
+    await ask(page, 'compara marzo y abril');
+    await expect(answer(page)).toContainText('2024 · Marzo (5) → Abril (3)');
+    await expect(answer(page)).toContainText('2025 · Marzo (18) → Abril (11)');
+    expect(requests).toEqual([]);
+  } finally {
+    page.off('request', capture);
+    await context.setOffline(false);
+  }
+  canRead = false;
+  await page.reload();
+  await launch(page).click();
+  await ask(page, query);
+  await expect(answer(page)).toContainText('No tengo la tasa anual');
+  expect(reads).toBe(1);
+});

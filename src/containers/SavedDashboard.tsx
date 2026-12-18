@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Assistant from 'components/assistant/Pilot';
+import { prepareInfantReference } from './infantReference';
 import { Link } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { isAxiosError } from 'axios';
@@ -12,7 +13,7 @@ import SectionFilterBar from 'components/analytics/SectionFilterBar';
 import { suggestFilterColumns } from 'utils/sectionFilters';
 import './chart-generator.css';
 
-type Props = { workspaceId: string; title: string; dashboardName?: string; dashboardPath?: string };
+type Props = { workspaceId: string; title: string; dashboardName?: string; dashboardPath?: string; infantRatesId?: string };
 type RequestFilters = Record<string, string[] | { exclude: string[] }>;
 
 export default function SavedDashboard(props: Props) { return <SectionDashboard key={props.workspaceId} {...props} />; }
@@ -30,10 +31,11 @@ function catalogFrom(options: FilterOptions): FilterOptions {
   }]));
 }
 
-function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: Props) {
+function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath, infantRatesId }: Props) {
   const { changeNavTitle } = useContext(NavbarContext);
   const [workspace, setWorkspace] = useState<WorkspaceView | null>(null);
-  const [lastRender, setLastRender] = useState<{ signature: string; widgets: Record<string, SectionWidgetRender> }>();
+  const [lastRender, setLastRender] = useState<{ signature: string; widgets: Record<string, SectionWidgetRender>;
+    prepareReference?: ReturnType<typeof prepareInfantReference> }>();
   const [viewAttempt, setViewAttempt] = useState(0);
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({});
   const [catalog, setCatalog] = useState<FilterOptions>({});
@@ -87,7 +89,9 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
       if (controller.signal.aborted || version !== requestVersion.current) return;
       snapshotId.current = data.snapshot_id;
       setWorkspace(data.workspace);
-      setLastRender({ signature: JSON.stringify(selectedFilters), widgets: data.widgets });
+      setLastRender({ signature: JSON.stringify(selectedFilters), widgets: data.widgets,
+        prepareReference: infantRatesId && data.widgets['inf-meses'] && data.widgets['inf-causas']
+          ? prepareInfantReference(infantRatesId, data, selectedFilters, googleToken) : undefined });
       setFilterOptions(data.filter_options || {});
       setCatalog(previous => ({ ...previous, ...catalogFrom(data.filter_options || {}) }));
     } catch (cause) {
@@ -104,7 +108,7 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
         setRendering(false); setRefreshing(false);
       }
     }
-  }, [googleToken, workspaceId]);
+  }, [googleToken, workspaceId, infantRatesId]);
 
   useEffect(() => { changeNavTitle(title); }, [title, changeNavTitle]);
 
@@ -164,7 +168,8 @@ function SectionDashboard({ workspaceId, title, dashboardName, dashboardPath }: 
     {workspace && columns.length > 0 && <SectionFilterBar columns={columns} options={error && !hasCurrentResults ? {} : filterOptions} values={activeFilters} loading={rendering} onChange={setFilters} aliases={workspace.column_aliases} />}
     {(!error || hasCurrentResults) && <SectionContent widgets={widgets} results={results} updating={rendering} onRetry={retry} aliases={workspace?.column_aliases} />}
     <Assistant ready={!busy && !error && widgets.length > 0 && Object.keys(results).length > 0}
-      revision={JSON.stringify([connectionVersion, filterSignature, requestVersion.current])}
+      prepareReference={infantRatesId && hasCurrentResults ? lastRender.prepareReference : undefined}
+      revision={JSON.stringify([connectionVersion, filterSignature, requestVersion.current, infantRatesId])}
       title={title} widgets={widgets} results={results} filters={activeFilters} aliases={workspace?.column_aliases} />
   </main>;
 }

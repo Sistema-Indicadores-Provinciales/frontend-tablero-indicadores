@@ -1,7 +1,7 @@
 import type { ChartSeries } from '../../utils/chartHelpers';
 import { buildFormatter } from '../../utils/charts/numberFormat';
-import { interpret, respond, type Answer, type Series } from './analysis';
-import { normalize, sensitiveQuestion } from './privacy';
+import { analyze, interpret, respond, type Answer, type Series, type View } from './analysis';
+import { normalize, privateField, sensitiveQuestion } from './privacy';
 
 // The three chart inputs, after the page has applied the filters of each sheet.
 export interface CfiView {
@@ -44,13 +44,49 @@ export function analyzeCfi(view: CfiView) {
     }
   }
   return {
-    kind: 'cfi' as const, sources, series, province, variation,
+    kind: 'cfi' as const, sources, series, province, variation, pesosId: sources[0].id, usdId: sources[1].id,
     provinces: [...new Set([province, ...view.variations.map(s => s.name)])],
     omitted: sources.length - new Set(series.map(s => s.id)).size,
     fixedPeriods: [year, ...(months.length === 1 ? [normalize(months[0])] : [])],
     filters: ['Año · ' + year, 'Mes · ' + months.join(', '), 'Provincia · ' + province,
       'Categoría · ' + view.pesos.map(s => s.name).join(', '), variation],
   };
+}
+
+// The generator version uses two sheets. The currency charts never receive
+// the variation selector, and the province comparison spans all provinces.
+export function analyzeSavedCfi(view: View): ReturnType<typeof analyzeCfi> | undefined {
+  if (view.widgets.length !== 3) return;
+  const find = (metric: string, group: string) => view.widgets.find(({ config: c }) =>
+    c.chart_type === 'bar' && c.x_col === 'MES' && c.aggregation === 'sum' && c.y_col === metric &&
+    c.group_col === group && !c.y_cols?.length && !privateField(metric, view.aliases));
+  const pesos = find('TOTAL', 'CATEGORIA');
+  const usd = find('TOTAL USD', 'CATEGORIA');
+  const rate = find('VARIACION', 'PROVINCIA');
+  if (!pesos || !usd || !rate || rate.config.number_formats?.VARIACION?.style !== 'percentage') return;
+  const single = (key: string) => {
+    const filter = view.filters[key];
+    if (filter?.mode === 'include' && filter.values.length === 1 && !privateField(key, view.aliases)) return filter.values[0];
+  };
+  const province = single('PROVINCIA1');
+  const variation = single('TIPO VARIACION');
+  if (!province || !variation || sensitiveQuestion(province) || sensitiveQuestion(variation)) return;
+  const results = { ...view.results };
+  for (const { id } of view.widgets) {
+    const data = results[id]?.data;
+    if (!data?.ignored_filters?.length) continue;
+    const independent = id === rate.id ? ['PROVINCIA1', 'CATEGORIA'] : ['TIPO VARIACION'];
+    const ignored_filters = data.ignored_filters.filter(key => !independent.includes(key));
+    results[id] = { ...results[id], data: { ...data, ignored_filters } };
+  }
+  const result = analyze({ ...view, results });
+  const provinces = new Set([province]);
+  for (const s of result.series) {
+    if (!s.seriesName || s.percent !== (s.id === rate.id)) return;
+    if (s.id === rate.id) provinces.add(s.seriesName);
+  }
+  return { ...result, kind: 'cfi', province, variation, provinces: [...provinces], pesosId: pesos.id, usdId: usd.id,
+    sources: view.widgets.map(({ id, title }) => ({ id, title })) };
 }
 
 const clarify = (intro: string): Answer => ({ intro, findings: [] });
@@ -81,7 +117,7 @@ export function respondCfi(question: string, ctx: ReturnType<typeof analyzeCfi>,
   const selection = ctx.series.filter(s => {
     if (focus && s !== focus) return false;
     if (rate && !s.percent || (pesos || usd || transfers || cfi && !rate && !focus) && s.percent) return false;
-    if (pesos && s.id !== 'cfi-pesos' || usd && s.id !== 'cfi-usd') return false;
+    if (pesos && s.id !== ctx.pesosId || usd && s.id !== ctx.usdId) return false;
     if (provinces.length && !provinces.includes(s.percent ? s.seriesName! : ctx.province)) return false;
     return s.percent || !(cfi || transfers) || normalize(s.seriesName!) === (cfi ? 'cfi' : 'transferencias totales');
   });

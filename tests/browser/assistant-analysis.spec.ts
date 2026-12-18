@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { analyze, respond, type View } from '../../src/components/assistant/analysis';
+import { peakRate } from '../../src/components/assistant/infantMortality';
+import type { SectionRenderResponse } from '../../src/types/Generator';
 
 // Only synthetic aggregates. No session, spreadsheet or browser model required.
 function add(view: View, id: string, title: string, value: number, axis = '') {
@@ -165,6 +167,63 @@ test('an extreme must use the requested month or year, including model-classifie
   expect(respond(annual, ctx, '', 'minimo').findings[0].sources).toEqual(['annual']);
   expect(respond(annual, ctx, '1', 'minimo').findings).toEqual([]);
   expect(respond('¿Cuál fue el máximo?', ctx, '0').findings[0].sources).toEqual(['annual']);
+});
+
+test('compares the requested months within each year, with missing values and explicit periods', () => {
+  const view: View = { widgets: [], results: {}, filters: {} };
+  add(view, 'inf-meses', 'Mortalidad infantil por mes', 0, 'Mes');
+  view.widgets[0].config.group_col = 'AÑO';
+  const data = view.results['inf-meses'].data!;
+  data.labels = ['Marzo', 'Abril'];
+  data.datasets = [
+    { label: '2025.0', data: [8, 7] }, { label: '2024', data: [0, 4] },
+    { label: '2023.0', data: [null, 3] },
+  ];
+  const ask = (text: string, selected = '') => respond(text, analyze(view), selected);
+  const answer = ask('compara marzo y abril');
+  expect(answer.findings.map(f => f.text)).toEqual([
+    '2025 · Marzo (8) → Abril (7). Variación relativa de -12,5 %.',
+    '2024 · Marzo (0) → Abril (4).',
+  ]);
+  expect(answer.intro).toContain('ambos meses');
+  expect(ask('Compará abril y marzo de 2025').findings[0].text).toContain('Abril (7) → Marzo (8)');
+  expect(ask('Compará abril y marzo de 2022').findings).toEqual([]);
+  expect(ask('Compará marzo y abril', '1').findings).toHaveLength(1);
+  expect(ask('Compará marzo y abril', '2').findings).toEqual([]);
+  expect(ask('Compará marzo de 2024 y abril de 2025').findings).toEqual([]);
+  view.filters = { AÑO: { mode: 'include', values: ['2025.0'] } };
+  expect(ask('compara marzo y abril').findings).toHaveLength(1);
+  expect(ask('compara marzo y abril en 2024').findings).toEqual([]);
+  expect(ask('en que año la tasa fue mas alta y cual fue la causa').findings).toEqual([]);
+  expect(ask('compara marzo y abril del paciente con DNI').findings).toEqual([]);
+  data.ignored_filters = ['Distrito'];
+  expect(ask('compara marzo y abril').findings).toEqual([]);
+});
+
+test('rates respect year selections and never replace missing, tied or incompatible data with a death count', () => {
+  const view: View = { widgets: [], results: {}, filters: {} };
+  add(view, 'tasas-1', 'Tasa de mortalidad infantil (‰)', 0, 'AÑO');
+  view.widgets[0].config.y_col = 'TASA DE MORTALIDAD INFANTIL';
+  const data = view.results['tasas-1'].data!;
+  data.labels = [2020, '2021', '2022.0', 2023];
+  data.datasets[0].data = [10.1, 10.1, 9.2, null];
+  const input: SectionRenderResponse = { snapshot_id: 'demo', widgets: view.results, filter_options: {},
+    workspace: { _id: 'rate', name: 'Prueba', source_id: 'test', widgets: view.widgets, can_edit: false } };
+  const deaths: View = { widgets: [], results: {}, filters: {}, infantReference: peakRate(input, {}) };
+  add(deaths, 'inf-total', 'Total de defunciones infantiles', 320);
+  const ask = () => respond('¿En qué año la tasa fue más alta y cuál fue la causa?', analyze(deaths), '');
+  expect(ask().findings[0].text).toContain('10,1 ‰ en 2020, 2021');
+  expect(ask().findings[1].text).toContain('un solo año');
+  expect(ask().findings[1].text).not.toContain('320');
+  const include = (values: string[]) => ({ mode: 'include' as const, values });
+  expect(peakRate(input, { AÑO: include(['2022']) })).toEqual({ status: 'ready', years: ['2022'], rate: '9,2 ‰' });
+  expect(peakRate(input, { AÑO: { mode: 'exclude', values: ['2020.0', '2021'] } })).toEqual(peakRate(input, { AÑO: include(['2022']) }));
+  expect(peakRate(input, { AÑO: include(['2023']) }).status).toBe('unavailable');
+  deaths.infantReference = peakRate(input, { Distrito: include(['Norte']) });
+  expect(ask().findings).toEqual([]);
+  expect(ask().intro).toContain('solo está publicada por año');
+  data.ignored_filters = ['AÑO'];
+  expect(peakRate(input, {}).status).toBe('unavailable');
 });
 
 test('protects sensitive dimension and filter labels even when aliases hide the field', () => {

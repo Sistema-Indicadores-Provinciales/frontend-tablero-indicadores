@@ -34,8 +34,11 @@ export default function DashboardPage() {
     <Alert severity="info">Este tablero no está disponible o no tenés acceso. Consultá con un administrador.</Alert>
     <Button component={Link} to="/main">Volver al índice</Button>
   </Stack>;
+  const infantRatesId = profileType === 'ADMIN' && section?.keyname === 'mortalidad-infantil'
+    ? sections.find(s => s.keyname === 'tasas-generales')?.workspaceId : undefined;
   if (section?.workspaceId) return <Suspense fallback={<p>Cargando gráficos…</p>}>
-    <SavedDashboard key={section.workspaceId} workspaceId={section.workspaceId} title={section.name || section.keyname} dashboardName={dashboard.name || dashboard.keyname} dashboardPath={`/${dashboard.keyname}`} />
+    <SavedDashboard key={section.workspaceId} workspaceId={section.workspaceId} title={section.name || section.keyname}
+      dashboardName={dashboard.name || dashboard.keyname} dashboardPath={`/${dashboard.keyname}`} infantRatesId={infantRatesId} />
   </Suspense>;
   if (section) {
     const content = getSectionContent(dashboard.keyname, section.keyname);
