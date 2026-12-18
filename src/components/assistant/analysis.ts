@@ -3,6 +3,7 @@ import { chartNumberText, indicatorText, seriesNumberText } from '../../utils/ch
 import { columnLabel } from '../../utils/generatorConfig';
 import { groupedResults, indicatorNote, professionalSummary } from './aggregateViews';
 import { normalize, privateField, sensitiveQuestion } from './privacy';
+import { infantAnswer, type InfantReference, yearLabel } from './infantMortality';
 export { sensitiveQuestion } from './privacy';
 
 export interface View {
@@ -10,15 +11,16 @@ export interface View {
   results: Record<string, SectionWidgetRender>;
   filters: SectionFilters;
   aliases?: ColumnAliases;
+  infantReference?: InfantReference;
 }
 export type Point = { label: string; value: number; text: string; parts?: string[] };
 export type Series = {
   id: string; title: string; dimension: string; points: Point[]; kind: 'counter' | 'pie' | 'series' | 'detail' | 'note'; seriesName?: string;
-  description?: string;
+  description?: string; year?: string;
   incomplete: boolean; percent: boolean;
 };
 export type Finding = { text: string; sources: string[] };
-export type Answer = { intro: string; findings: Finding[]; highlights?: number[] };
+export type Answer = { intro: string; findings: Finding[]; highlights?: number[]; pending?: boolean };
 export const intents = ['resumen', 'maximo', 'minimo', 'comparar', 'porcentaje', 'valor', 'desconocido'] as const;
 export type Intent = typeof intents[number];
 
@@ -63,10 +65,11 @@ function extract(widget: Widget, view: View): Series[] {
     if (!points.length) return [];
     const metric = config.group_col && !d.metric ? seriesNumberText(d.label, config.number_formats?.[config.group_col])
       : columnLabel(d.metric || d.label, view.aliases);
-    const name = d.group == null ? metric : metric + ' · ' + seriesNumberText(d.group, config.number_formats?.[config.group_col]);
+    const year = config.group_col && normalize(config.group_col) === 'ano' ? yearLabel(d.group ?? d.label) : undefined;
+    const name = d.group == null ? year ?? metric : metric + ' · ' + (year ?? seriesNumberText(d.group, config.number_formats?.[config.group_col]));
     const showName = series.length > 1 || !!config.group_col;
     return [{ id, title: showName ? title + ' · ' + name : title, seriesName: showName ? name : undefined, kind: pie ? 'pie' : 'series',
-      dimension: columnLabel(config.x_col, view.aliases), points, percent, incomplete: points.length !== data.labels.length }];
+      dimension: columnLabel(config.x_col, view.aliases), year, points, percent, incomplete: points.length !== data.labels.length }];
   });
 }
 
@@ -78,8 +81,8 @@ export function analyze(view: View) {
       (selection.mode === 'exclude' ? ' excepto ' : ' · ') + selection.values.join(', ')));
   const fixedPeriods = Object.entries(view.filters).flatMap(([key, selection]) =>
     /^(ano|mes)$/.test(normalize(columnLabel(key, view.aliases))) && selection.mode === 'include' && selection.values.length === 1
-      ? [normalize(selection.values[0])] : []);
-  return { series, omitted, filters, fixedPeriods };
+      ? [yearLabel(selection.values[0]) ?? normalize(selection.values[0])] : []);
+  return { series, omitted, filters, fixedPeriods, ...(view.infantReference && { infantReference: view.infantReference }) };
 }
 
 export function interpret(q: string): Intent {
@@ -111,6 +114,37 @@ function compare(s: Series, a: Point, b: Point) {
   const delta = !s.percent && a.value > 0 && Number.isFinite(diff / a.value * 100)
     ? ' Variación relativa de ' + (diff > 0 ? '+' : '') + number(diff / a.value * 100) + ' %.' : '';
   return finding(s, a.label + ' (' + a.text + ') → ' + b.label + ' (' + b.text + ').' + delta);
+}
+
+// The year can be in the legend rather than on the X axis. Keep each year's
+// two observations together, even when the same month occurs in every series.
+function compareMonths(q: string, scope: Series[], fixed: string[]): Answer | undefined {
+  const words = q.split(' ');
+  const pair = words.filter(w => months.includes(w));
+  if (pair.length !== 2 || pair[0] === pair[1]) return;
+  const years = new Set(words.filter(w => yearLabel(w)));
+  const fixedYear = fixed.find(w => yearLabel(w));
+  const monthly = scope.filter(s => s.kind === 'series' && hasTimeAxis(s, 'mes'));
+  if (!monthly.some(s => s.year)) return;
+  if (years.size > 1) return answer('Indicá un único año o pedí la comparación de esos dos meses sin especificar el año.');
+  const entries = monthly.filter(s => !s.year || ((!years.size || years.has(s.year)) && (!fixedYear || s.year === fixedYear)));
+  if (!entries.length) return answer('Ese año no aparece en las series visibles. Revisá el filtro de año.');
+  const ranked = entries.map(s => ({ s, score: score(q, s) })).sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  if (!best.s.year) return;
+  if (ranked.some(row => row.score === best.score && row.s.id !== best.s.id))
+    return answer('Hay varios indicadores por mes. Elegí el gráfico o la serie en «Consultar».');
+  const rows = entries.filter(s => s.id === best.s.id && s.year);
+  if (new Set(rows.map(s => s.year)).size !== rows.length)
+    return answer('Hay varias métricas para el mismo año. Elegí una en «Consultar».');
+  const findings = rows.flatMap(s => {
+    const [a, b] = pair.map(m => s.points.filter(p => normalize(p.label) === m));
+    return a.length === 1 && b.length === 1 ? [compare(s, a[0], b[0])] : [];
+  });
+  if (!findings.length) return answer('No hay datos de ambos meses en un mismo año visible. Revisá los filtros.');
+  return { intro: 'Comparación por año, de ' + pair[0] + ' a ' + pair[1] + '.' +
+    (findings.length < rows.length ? ' Solo se incluyen años con datos de ambos meses.' : ''), findings,
+    highlights: findings.length > 3 ? [0, 1, 2] : undefined };
 }
 
 // Named breakdowns only. Never infer a denominator by adding unrelated indicators.
@@ -308,6 +342,12 @@ export function respond(question: string, context: ReturnType<typeof analyze>, s
   if (note?.description?.startsWith('Sin datos') && /\b(por que|falta|sin datos|no aparece)\b/.test(q)) return summary([note]);
   if (/\b(por que|causa de que|motivo de que|predecir|pronostico|prediccion|futuro|proximo|anterior|ayer|hoy|manana)\b/.test(q))
     return answer('Solo puedo describir los valores visibles. Para comparar períodos, indicá dos etiquetas que aparezcan en el mismo gráfico.');
+  const infant = infantAnswer(q, intent, scope, context.infantReference, !!selected);
+  if (infant) return infant;
+  if (intent === 'comparar') {
+    const comparison = compareMonths(q, scope, context.fixedPeriods);
+    if (comparison) return comparison;
+  }
   const periods = q.split(' ').filter(w => (months.includes(w) || /^(19|20)\d\d$/.test(w)) && !context.fixedPeriods.includes(w));
   const matchesPeriod = (s: Series, period: string) => s.points.some(p => contains(normalize(p.label), period));
   if (periods.some(period => !scope.some(s => matchesPeriod(s, period))))

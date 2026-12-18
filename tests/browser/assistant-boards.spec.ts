@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { analyzeCfi, respondCfi, type CfiView } from '../../src/components/assistant/coparticipacion';
+import { analyzeCfi, analyzeSavedCfi, respondCfi, type CfiView } from '../../src/components/assistant/coparticipacion';
 import { analyze, respond, type View } from '../../src/components/assistant/analysis';
 import type { ChartConfig } from '../../src/types/Generator';
 
@@ -11,6 +11,34 @@ const cfi: CfiView = {
   variations: [series('CHACO', -0.05, 0.2, null), series('FORMOSA', 0, 0.2, -0.1)],
   months, variation: 'VARIACIÓN INTERANUAL', province: 'FORMOSA', year: '2026', library: 'Plotly',
 };
+
+test('saved CFI recognizes the two filter scopes and still drops any incompatible year', () => {
+  const view: View = { widgets: [], results: {}, filters: {
+    PROVINCIA1: { mode: 'include', values: ['FORMOSA'] }, 'TIPO VARIACION': { mode: 'include', values: ['VARIACIÓN INTERANUAL'] },
+    'AÑO': { mode: 'include', values: ['2026'] },
+  } };
+  for (const [i, rows] of [cfi.pesos, cfi.usd, cfi.variations].entries()) {
+    const id = 'saved-' + i;
+    const y_col = ['TOTAL', 'TOTAL USD', 'VARIACION'][i];
+    view.widgets.push({ id, title: y_col, width: 6, library: 'ECharts', config: {
+      chart_type: 'bar', x_col: 'MES', y_col, group_col: i === 2 ? 'PROVINCIA' : 'CATEGORIA', aggregation: 'sum',
+      number_formats: { [y_col]: { style: i === 2 ? 'percentage' : 'decimal', digits: 2, group_digits: true } },
+    } as ChartConfig });
+    view.results[id] = { data: { filtered_rows: 6, labels: months, warnings: [],
+      datasets: rows.map(s => ({ label: s.name, data: s.y })), ignored_filters: [i === 2 ? 'PROVINCIA1' : 'TIPO VARIACION'] } };
+  }
+  const ctx = analyzeSavedCfi(view)!;
+  expect(respondCfi('Resumen', ctx, '').findings).toHaveLength(6);
+  expect(respondCfi('CFI en pesos en enero', ctx, '').findings[0]).toMatchObject({ sources: ['saved-0'], text: expect.stringContaining('100,00') });
+  expect(respondCfi('CFI en USD en enero', ctx, '').findings[0]).toMatchObject({ sources: ['saved-1'], text: expect.stringContaining('50,00') });
+  expect(respondCfi('Variación de Chaco en enero', ctx, '').findings[0].text).toContain('-5,00 %');
+  expect(respondCfi('CFI en pesos en Chaco en enero', ctx, '').findings).toEqual([]);
+  expect(analyze(view).series).toHaveLength(0);
+  view.results['saved-1'].data!.ignored_filters!.push('AÑO');
+  expect(respondCfi('CFI en USD en enero', analyzeSavedCfi(view)!, '').findings).toEqual([]);
+  view.widgets[2].config.group_col = 'OTRO';
+  expect(analyzeSavedCfi(view)).toBeUndefined();
+});
 
 test('CFI keeps currency, province, rate, ties and missing values separate', () => {
   const ctx = analyzeCfi(cfi);

@@ -8,7 +8,7 @@ import Arrow from '@mui/icons-material/ArrowOutwardRounded';
 import { analyze, interpret, respond, sensitiveQuestion, temporalSeries, type Answer, type View } from './analysis';
 import { classifyInBrowser } from './browserModel';
 import { classifyExamples } from './examples';
-import { analyzeCfi, respondCfi, type CfiView } from './coparticipacion';
+import { analyzeCfi, analyzeSavedCfi, respondCfi, type CfiView } from './coparticipacion';
 import './assistant.css';
 
 type Props = (View | { coparticipacion: CfiView }) & { title: string };
@@ -32,7 +32,7 @@ function Conversation({ view, onClose }: { view: Props; onClose: () => void }) {
   const [selected, setSelected] = useState('');
   const context = useMemo(() => 'coparticipacion' in view
     ? analyzeCfi(view.coparticipacion)
-    : { ...analyze(view), kind: 'saved' as const, sources: view.widgets.map(({ id, title }) => ({ id, title })) }, [view]);
+    : analyzeSavedCfi(view) ?? { ...analyze(view), kind: 'saved' as const, sources: view.widgets.map(({ id, title }) => ({ id, title })) }, [view]);
   const widgets = context.sources;
   const focus = selected ? context.series[Number(selected)] : undefined;
   const sample = focus ?? context.series.find(temporalSeries)
@@ -138,14 +138,17 @@ function Conversation({ view, onClose }: { view: Props; onClose: () => void }) {
             : 'Consultá los indicadores de esta vista o elegí un gráfico para comparar categorías.'}</p>
           <div className="assistant-privacy"><Shield fontSize="small" /> <span>Las preguntas se procesan en este equipo y se borran al cerrar. Evitá incluir datos personales.</span></div>
         </div>}
-        {history.map(({ id, question: text, answer, method }) => <article key={id}>
-          <div className="assistant-question">{text}</div>
-          <div className="assistant-answer">
-            <strong>{answer.intro}</strong>
-            {findings(answer)}
-            {method && <small>{method}</small>}
-          </div>
-        </article>)}
+        {history.map(({ id, question: text, answer: original, method }) => {
+          const answer = original.pending && context.kind === 'saved' ? respond(text, context, '', 'maximo') : original;
+          return <article key={id}>
+            <div className="assistant-question">{text}</div>
+            <div className="assistant-answer">
+              <strong>{answer.intro}</strong>
+              {findings(answer)}
+              {method && <small>{method}</small>}
+            </div>
+          </article>;
+        })}
       </div>
       <footer>
         {!!context.series.length && <>
